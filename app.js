@@ -42,17 +42,27 @@ endmodule
   ].join("\n");
 
   const diagramFenceTemplates = {
+    wave: [
+      "",
+      "```wave",
+      "[",
+      '  { name: "clk", wave: "p(.,9)" },',
+      '  { name: "count", wave: "(=,10)", data: "ud(1,10)" },',
+      "]",
+      "```",
+      ""
+    ].join("\n"),
     block: [
       "",
       "```block",
       "mode block;",
-      "// Shared: module ports, bus arrows, [row] hints, # gaps.",
+      "// Shared: module ports, bus arrows, comma rows, # empty / #; gaps.",
       "module cpu ([input clk, rst], [output irq]);",
       "endmodule",
       "module mem ([input clk], [output ready]);",
       "endmodule",
       "initial begin",
-      "  [cpu u_cpu, mem u_mem];",
+      "  cpu u_cpu, mem u_mem;",
       "  bus u_cpu <=DATA=> u_mem;",
       "end",
       "```",
@@ -62,8 +72,7 @@ endmodule
       "",
       "```asm",
       "mode asm;",
-      "// State type holds defaults. Chart is initial begin.",
-      "// Next state is a name: if (cond) IDLE; else RUN;",
+      "// Decisions use CON only (no if/else).",
       "module fsm ([input clk, rst_n, input1], [output output1, output2]);",
       "endmodule",
       "module state;",
@@ -72,11 +81,9 @@ endmodule
       "endmodule",
       "initial begin",
       "  state IDLE(output1 = \"CDF\");",
-      "  if (input1 == 3'b101) IDLE;",
-      "  else RUN;",
+      "  CON c1(input1 == 3'b101, IDLE, RUN);",
       "  state RUN;",
-      "  if (input1 == 3'b000) STOP;",
-      "  else RUN;",
+      "  CON c2(input1 == 3'b000, STOP, RUN);",
       "  state STOP;",
       "end",
       "```",
@@ -456,6 +463,17 @@ endmodule
 
   let diagramSerial = 0;
 
+  function renderWaveFence(text) {
+    try {
+      if (typeof WaveReact === "undefined") throw new Error("WaveReact failed to load");
+      const svg = WaveReact.render(text);
+      const src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+      return `<div class="diagram wave-diagram"><img src="${escapeHtml(src)}" alt="Timing waveform"></div>\n`;
+    } catch (error) {
+      return `<div class="diagram-error">Waveform: ${escapeHtml(error.message)}</div>\n`;
+    }
+  }
+
   function renderDiagramFence(text, mode) {
     if (typeof BlockIO === "undefined") {
       return `<div class="diagram-error">Diagram engine failed to load.</div>\n`;
@@ -466,15 +484,19 @@ endmodule
         mode: mode,
         idPrefix: "doc-" + mode + "-" + diagramSerial
       });
-      const errors = (drawn.diagnostics || []).filter((d) => d.severity === "error");
+      const diagnostics = drawn.diagnostics || [];
       let html =
         `<div class="diagram">` +
         `<button type="button" class="blockio-grid-toggle" aria-pressed="false" title="Toggle routing grid">Grid</button>` +
         `${drawn.svg}</div>`;
-      if (errors.length) {
+      if (diagnostics.length) {
         html +=
           `<div class="diagram-error">` +
-          errors.map((d) => escapeHtml(d.message)).join("<br>") +
+          diagnostics.map(({ severity, message, loc }) => {
+            const label = severity === "warning" ? "Warning" : "Error";
+            const position = loc ? ` (${loc.line}:${loc.column})` : "";
+            return escapeHtml(`${label}${position}: ${message}`);
+          }).join("<br>") +
           `</div>`;
       }
       if (mode !== "circuit" && typeof BlockIO.generate === "function") {
@@ -509,6 +531,9 @@ endmodule
         escaped = code.escaped;
       }
 
+      if (String(lang).trim().split(/\s+/, 1)[0].toLowerCase() === "wave") {
+        return renderWaveFence(text);
+      }
       if (isTreeFence(lang) || fenceKind(lang) === "tree") {
         const tree = renderUnicodeTree(text);
         return `<pre class="file-tree"><code class="language-tree">${tree}</code></pre>\n`;
@@ -537,32 +562,24 @@ endmodule
       breaks: false,
       renderer
     });
+    marked.use({
+      extensions: [{
+        name: "signalName",
+        level: "inline",
+        start(source) {
+          return source.indexOf("[[");
+        },
+        tokenizer(source) {
+          const match = /^\[\[([A-Za-z0-9_][A-Za-z0-9_$.\[\]:-]*?)\]\](?!\])/.exec(source);
+          if (match) return { type: "signalName", raw: match[0], name: match[1] };
+        },
+        renderer(token) {
+          return `<span class="signal-name">${escapeHtml(token.name)}</span>`;
+        }
+      }]
+    });
   }
 
-  function expandSignalSyntax(source) {
-    let inFence = false;
-    return source
-      .split("\n")
-      .map((line) => {
-        if (/^\s*```/.test(line)) {
-          inFence = !inFence;
-          return line;
-        }
-        if (inFence) return line;
-        return line
-          .split(/(`[^`]*`)/g)
-          .map((part) =>
-            part.startsWith("`")
-              ? part
-              : part.replace(
-                  /\[\[([A-Za-z0-9_][A-Za-z0-9_$.\[\]:-]*)\]\]/g,
-                  '<span class="signal-name">$1</span>'
-                )
-          )
-          .join("");
-      })
-      .join("\n");
-  }
 
   function slugify(text, used) {
     const base =
@@ -586,7 +603,7 @@ endmodule
   }
 
   function renderMarkdownInto(target, source, headingPrefix = "") {
-    target.innerHTML = marked.parse(expandSignalSyntax(source));
+    target.innerHTML = marked.parse(source);
     assignHeadingIds(target, headingPrefix);
   }
 
@@ -1042,6 +1059,9 @@ endmodule
       case "circuit":
         insertAtCursor(diagramFenceTemplates.circuit);
         break;
+      case "wave":
+        insertAtCursor(diagramFenceTemplates.wave);
+        break;
       default:
         break;
     }
@@ -1105,7 +1125,7 @@ endmodule
     const language = Object.assign({}, src.language, {
       tokenizer: Object.assign({}, src.language.tokenizer, {
         linecontent: [
-          [/\[\[[A-Za-z0-9_][A-Za-z0-9_$.\[\]:-]*\]\]/, "variable.signal"],
+          [/\[\[[A-Za-z0-9_][A-Za-z0-9_$.\[\]:-]*?\]\](?!\])/, "variable.signal"],
           ...(src.language.tokenizer.linecontent || [])
         ]
       })

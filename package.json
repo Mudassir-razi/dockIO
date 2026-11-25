@@ -4,7 +4,8 @@
   "description": "",
   "main": "app.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "start": "node tools/serve.cjs",
+    "test": "node ../waveReact/tools/test-docio.cjs ."
   },
   "keywords": [],
   "author": "",
