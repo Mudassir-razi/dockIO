@@ -321,6 +321,50 @@
     return html;
   }
 
+  function parseBlockDiagram(text) {
+    const payload = JSON.parse(text);
+    const diagram = payload?.diagram ?? payload;
+    if (!Array.isArray(diagram?.components) || !Array.isArray(diagram.wires)) {
+      throw new Error("Invalid BlockIO diagram.");
+    }
+    return { diagram, svg: typeof payload.svg === "string" ? payload.svg : "" };
+  }
+
+  function renderBlockDiagram(text) {
+    let image = "";
+    try {
+      const { svg } = parseBlockDiagram(text);
+      if (svg.startsWith("<svg") && svg.endsWith("</svg>")) {
+        const dark = svg.replace(/var\(--paper,#[\da-f]+\)/gi, "var(--paper,#0b1118)")
+          .replace(/var\(--ink,#[\da-f]+\)/gi, "var(--ink,#dbe7f3)")
+          .replace(/var\(--muted,#[\da-f]+\)/gi, "var(--muted,#91a4b7)");
+        const light = svg.replace(/var\(--paper,#[\da-f]+\)/gi, "var(--paper,#fff)")
+          .replace(/var\(--ink,#[\da-f]+\)/gi, "var(--ink,#17202a)")
+          .replace(/var\(--muted,#[\da-f]+\)/gi, "var(--muted,#5b6b7c)");
+        image = [light, dark].map((markup, index) => {
+          const theme = index ? "dark" : "light";
+          const src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(markup);
+          return `<img data-blockio-theme="${theme}" src="${escapeHtml(src)}" alt="Block diagram">`;
+        }).join("");
+      }
+    } catch (error) {
+      return `<p class="diagram-error">${escapeHtml(error.message)}</p>\n`;
+    }
+    return `<figure class="diagram blockio-diagram">${image || "<p>Open the diagram editor to generate a preview.</p>"}<button type="button" class="helper-button blockio-edit">Edit diagram</button></figure>\n`;
+  }
+
+  function diagramAt(source, offset) {
+    const tail = source.slice(offset);
+    if (!/^ {0,3}(?:`{3,}|~{3,})[ \t]*blockio-diagram(?:[ \t]*\r?\n)/i.test(tail)) return null;
+    const token = marked.lexer(tail)[0];
+    if (token?.type !== "code") return null;
+    let end = 0;
+    for (let i = 0; i < token.raw.length; i++, end++) {
+      if (tail[end] === "\r" && tail[end + 1] === "\n") end++;
+    }
+    return { ...parseBlockDiagram(token.text), start: offset, end: offset + end };
+  }
+
   function configureMarked() {
     if (typeof marked === "undefined") {
       throw new Error("marked.js failed to load");
@@ -341,6 +385,7 @@
       if (String(lang).trim().split(/\s+/, 1)[0].toLowerCase() === "wave") {
         return renderWaveFence(text);
       }
+      if (String(lang).trim().toLowerCase() === "blockio-diagram") return renderBlockDiagram(text);
       if (isTreeFence(lang) || fenceKind(lang) === "tree") {
         const tree = renderUnicodeTree(text);
         return `<pre class="file-tree"><code class="language-tree">${tree}</code></pre>\n`;
@@ -421,5 +466,5 @@
   }
 
   configureMarked();
-  globalThis.DocMarkdown = { render };
+  globalThis.DocMarkdown = { render, diagramAt };
 })();

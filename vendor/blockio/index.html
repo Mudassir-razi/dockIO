@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>BlockIO — Diagram Editor</title>
+    <script type="module" crossorigin src="./assets/index.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index.css">
+  </head>
+  <body>
+    <div id="app">
+      <div id="toolbar">
+        <span class="app-name">BlockIO</span>
+        <button id="btn-new" class="tool-btn" title="New diagram">New</button>
+        <button id="btn-import-json" class="tool-btn" title="Open diagram JSON">Open</button>
+        <button id="btn-export-json" class="tool-btn" title="Save editable diagram JSON">Save</button>
+        <input type="file" id="file-input" accept=".json,.circuit.json" style="display:none" />
+        <div class="toolbar-sep"></div>
+        <button id="btn-undo" class="tool-btn" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+        <button id="btn-redo" class="tool-btn" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
+        <button id="btn-copy" class="tool-btn" title="Copy selected block">Copy</button>
+        <button id="btn-paste" class="tool-btn" title="Paste block">Paste</button>
+        <div class="toolbar-sep"></div>
+        <button id="btn-copy-svg" class="tool-btn">Copy SVG</button>
+        <button id="btn-export-svg" class="tool-btn">Download SVG</button>
+        <button id="btn-theme" class="tool-btn" type="button" aria-pressed="false">Dark mode</button>
+      </div>
+      <div id="diagram-tabs" role="tablist" aria-label="Open diagrams"></div>
+      <div id="main-area">
+        <aside id="sidebar">
+          <div class="pane-title">Draw</div>
+          <div class="draw-tools" role="group" aria-label="Drawing tools">
+            <button id="tool-select" class="tool-btn" aria-pressed="true">Select</button>
+            <div id="block-palette"></div>
+            <button id="tool-wire" class="tool-btn" aria-pressed="false">Wire</button>
+            <button id="tool-bus" class="tool-btn" aria-pressed="false">Bus</button>
+          </div>
+          <div class="pane-title">Properties</div>
+          <div id="properties"></div>
+          <section class="component-picker" aria-label="Components">
+            <div class="pane-title">Components</div>
+            <div id="palette"></div>
+          </section>
+        </aside>
+        <div id="canvas-pane">
+          <svg id="diagram-svg" xmlns="http://www.w3.org/2000/svg"></svg>
+        </div>
+      </div>
+      <footer class="status-bar">
+        <span id="status-bar" role="status"></span>
+        <div class="zoom-tools" role="group" aria-label="Zoom">
+          <button id="btn-zoom-out" class="tool-btn" aria-label="Zoom out">−</button>
+          <button id="btn-zoom-reset" class="tool-btn" title="Reset zoom">100%</button>
+          <button id="btn-zoom-in" class="tool-btn" aria-label="Zoom in">+</button>
+        </div>
+      </footer>
+    </div>
+  </body>
+</html>

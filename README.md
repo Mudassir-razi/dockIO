@@ -7,6 +7,12 @@ Run `npm start` from this directory and open `http://127.0.0.1:8000/`. To use an
 
 Run `npm test` for the integration tests. The tests use a sibling `waveReact` checkout with its npm dependencies installed.
 
+## Block diagrams
+
+In edit mode, choose **Block diagram**, draw in BlockIO, and choose **Apply to document**. Use **Edit diagram** in the preview to reopen it. The `blockio-diagram` fence stores both the editable drawing and its SVG preview, so the document carries everything it needs to display the diagram in either theme.
+
+Run `npm run build:blockio` to refresh the bundled editor after changing the sibling `blockIO` checkout.
+
 The first edit after a pause starts a preview render immediately. During continuous editing, the preview samples the latest text every 250 ms and renders it in a background worker. The editor and preview follow the same Markdown section when either pane scrolls. Titles and waveform diagrams follow the selected theme.
 
 Give the [portable writing skill](skills/write-dockio-docs/SKILL.md) to any LLM to author a dockIO Markdown document with text, RTL, and timing waveforms.

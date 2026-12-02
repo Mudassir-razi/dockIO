@@ -63,6 +63,10 @@ endmodule
   const themeToggle = document.getElementById("theme-toggle");
   const sidebarToggle = document.getElementById("sidebar-toggle");
   const helperBanner = document.getElementById("helper-banner");
+  const blockioDialog = document.getElementById("blockio-dialog");
+  const blockioFrame = document.getElementById("blockio-frame");
+  let blockioEdit = null;
+  let blockioReady = false;
   const viewShell = document.getElementById("view-shell");
   const editorShell = document.getElementById("editor-shell");
   const documentView = document.getElementById("document-view");
@@ -267,7 +271,7 @@ endmodule
     state.renderRequest = request;
     if (typeof Worker === "function" && renderWorker === undefined) {
       try {
-        renderWorker = new Worker("./preview-worker.js?v=28");
+        renderWorker = new Worker("./preview-worker.js?v=29");
         renderWorker.onmessage = ({ data }) => {
           workerBusy = false;
           finishRender(data);
@@ -684,6 +688,59 @@ endmodule
     monacoEditor.focus();
   }
 
+  function openBlockDiagram(existing = null) {
+    if (!monacoEditor) return;
+    if (location.protocol === "file:") {
+      setStatus("Start dockIO with npm start to use the BlockIO editor.");
+      return;
+    }
+    const model = monacoEditor.getModel();
+    const selection = monacoEditor.getSelection();
+    blockioEdit = {
+      model,
+      version: model.getVersionId(),
+      start: existing?.start ?? model.getOffsetAt(selection.getStartPosition()),
+      end: existing?.end ?? model.getOffsetAt(selection.getEndPosition()),
+      diagram: existing?.diagram ?? null,
+    };
+    blockioDialog.showModal();
+    if (blockioReady) loadBlockDiagram();
+    else if (!blockioFrame.hasAttribute("src")) blockioFrame.src = "./vendor/blockio/index.html?dockio";
+  }
+
+  function loadBlockDiagram() {
+    if (!blockioEdit || !blockioDialog.open) return;
+    blockioFrame.contentWindow.postMessage({
+      type: "docio:blockio-load",
+      diagram: blockioEdit.diagram,
+      theme: document.documentElement.dataset.theme,
+    }, location.origin);
+  }
+
+  function applyBlockDiagram(event) {
+    const { data } = event;
+    if (event.origin !== location.origin || event.source !== blockioFrame.contentWindow
+      || data?.type !== "blockio:apply" || !blockioDialog.open || !blockioEdit) return;
+    const { model, version, start, end } = blockioEdit;
+    if (!Array.isArray(data.diagram?.components) || !Array.isArray(data.diagram.wires) || typeof data.svg !== "string") return;
+    if (monacoEditor.getModel() !== model || model.getVersionId() !== version) {
+      blockioDialog.close();
+      setStatus("The Markdown changed while the diagram was open. Open the diagram again to edit it.");
+      return;
+    }
+    const from = model.getPositionAt(start);
+    const to = model.getPositionAt(end);
+    const range = new monaco.Range(from.lineNumber, from.column, to.lineNumber, to.column);
+    const fence = "```blockio-diagram\n" + JSON.stringify({ diagram: data.diagram, svg: data.svg }) + "\n```";
+    const trailing = model.getValueInRange(range).match(/(?:\r\n|\n)+$/)?.[0] ?? "";
+    const text = blockioEdit.diagram ? fence + trailing : "\n\n" + fence + "\n\n";
+    monacoEditor.pushUndoStop();
+    monacoEditor.executeEdits("blockio", [{ range, text }]);
+    monacoEditor.pushUndoStop();
+    blockioDialog.close();
+    monacoEditor.focus();
+  }
+
   function wrapOrInsert(options) {
     const { empty, transformSelection } = options;
     if (!monacoEditor) return;
@@ -1056,6 +1113,28 @@ endmodule
 
     document.querySelectorAll("[data-insert]").forEach((button) => {
       button.addEventListener("click", () => applyHelper(button.dataset.insert));
+    });
+    document.getElementById("blockio-insert").addEventListener("click", () => openBlockDiagram());
+    blockioFrame.addEventListener("load", () => {
+      if (!blockioFrame.hasAttribute("src")) return;
+      blockioReady = true;
+      loadBlockDiagram();
+    });
+    blockioDialog.addEventListener("close", () => { blockioEdit = null; });
+    window.addEventListener("message", applyBlockDiagram);
+    editorPreview.addEventListener("click", event => {
+      const button = event.target.closest(".blockio-edit");
+      if (!button) return;
+      const figure = button.closest(".blockio-diagram");
+      const anchor = state.previewAnchors.find(item => item.element === figure);
+      if (!anchor) return;
+      try {
+        const diagram = DocMarkdown.diagramAt(getEditorValue(), anchor.offset);
+        if (diagram) openBlockDiagram(diagram);
+        else setStatus("Wait for the diagram preview to refresh before editing.");
+      } catch (error) {
+        setStatus(error.message);
+      }
     });
 
     tableHelperButton.addEventListener("click", () => {

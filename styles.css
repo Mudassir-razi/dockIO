@@ -740,6 +740,27 @@ html[data-theme="light"] .icon-moon {
   height: auto;
 }
 
+#blockio-dialog {
+  width: min(96vw, 1320px);
+  height: min(92vh, 900px);
+  max-width: none;
+  padding: 0;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 8px;
+}
+#blockio-dialog[open] { display: flex; flex-direction: column; }
+#blockio-dialog::backdrop { background: #070b0fb3; }
+.blockio-dialog-bar { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; }
+#blockio-frame { flex: 1; width: 100%; min-height: 0; border: 0; }
+.blockio-diagram img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.blockio-edit { display: none; margin-top: 8px; }
+.editor-preview .blockio-edit { display: inline-block; }
+html[data-theme="light"] .blockio-diagram img[data-blockio-theme="dark"],
+html:not([data-theme="light"]) .blockio-diagram img[data-blockio-theme="light"] { display: none; }
+@media print { .editor-preview .blockio-edit { display: none; } }
+
 html[data-theme="light"] .wave-diagram img[data-wave-theme="dark"],
 html:not([data-theme="light"]) .wave-diagram img[data-wave-theme="light"] {
   display: none;
