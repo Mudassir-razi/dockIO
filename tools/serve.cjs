@@ -8,6 +8,7 @@ const port = Number(process.argv[2] ?? 8000);
 const pages = new Set([
   "index.html", "SystemVerilog_Production_Notes.html", "app.js",
   "styles.css", "manifest.webmanifest", "service-worker.js",
+  "markdown-renderer.js", "preview-worker.js",
 ]);
 const contentTypes = {
   ".css": "text/css; charset=utf-8",

@@ -1,17 +1,17 @@
 /* Portable Documentation offline cache */
-const CACHE_NAME = "portable-docs-v23";
+const CACHE_NAME = "portable-docs-v28";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./styles.css",
-  "./styles.css?v=23",
+  "./styles.css?v=28",
   "./app.js",
-  "./app.js?v=23",
+  "./app.js?v=28",
+  "./markdown-renderer.js?v=28",
+  "./preview-worker.js?v=28",
   "./manifest.webmanifest",
   "./vendor/marked.umd.js",
-  "./vendor/blockio.js",
-  "./vendor/blockio.js?v=22",
-  "./vendor/wavereact.js?v=23",
+  "./vendor/wavereact.js?v=27",
   "./vendor/monaco/vs/loader.js",
   "./icons/icon-192.png",
   "./icons/icon-512.png",

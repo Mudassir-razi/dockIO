@@ -3,6 +3,7 @@
 
   const THEME_KEY = "portable-docs:theme";
   const SIDEBAR_KEY = "portable-docs:sidebar";
+  const PREVIEW_INTERVAL = 250;
 
   const blankDocumentTemplate = `# My Documentation
 
@@ -41,82 +42,19 @@ endmodule
     ""
   ].join("\n");
 
-  const diagramFenceTemplates = {
-    wave: [
-      "",
-      "```wave",
-      "[",
-      '  { name: "clk", wave: "p(.,9)" },',
-      '  { name: "count", wave: "(=,10)", data: "ud(1,10)" },',
-      "]",
-      "```",
-      ""
-    ].join("\n"),
-    block: [
-      "",
-      "```block",
-      "mode block;",
-      "// Shared: module ports, bus arrows, comma rows, # empty / #; gaps.",
-      "module cpu ([input clk, rst], [output irq]);",
-      "endmodule",
-      "module mem ([input clk], [output ready]);",
-      "endmodule",
-      "initial begin",
-      "  cpu u_cpu, mem u_mem;",
-      "  bus u_cpu <=DATA=> u_mem;",
-      "end",
-      "```",
-      ""
-    ].join("\n"),
-    asm: [
-      "",
-      "```asm",
-      "mode asm;",
-      "// Decisions use CON only (no if/else).",
-      "module fsm ([input clk, rst_n, input1], [output output1, output2]);",
-      "endmodule",
-      "module state;",
-      "  output1 = 1'b0;",
-      "  output2 = 2'b11;",
-      "endmodule",
-      "initial begin",
-      "  state IDLE(output1 = \"CDF\");",
-      "  CON c1(input1 == 3'b101, IDLE, RUN);",
-      "  state RUN;",
-      "  CON c2(input1 == 3'b000, STOP, RUN);",
-      "  state STOP;",
-      "end",
-      "```",
-      ""
-    ].join("\n"),
-    circuit: [
-      "",
-      "```circuit",
-      "mode circuit;",
-      "// circuit extras: gate primitives and wire declarations. No Verilog export.",
-      "module maj ([input a, b, c], [output y]);",
-      "  wire n1, n2, n3;",
-      "  and g1(n1, a, b);",
-      "  and g2(n2, b, c);",
-      "  and g3(n3, a, c);",
-      "  or  g4(y, n1, n2, n3);",
-      "endmodule",
-      "```",
-      ""
-    ].join("\n")
-  };
-
-  const SV_TYPES =
-    "byte|bit|logic|reg|wire|tri|trireg|integer|int|shortint|longint|time|realtime|real|shortreal|string|chandle|event|void|mailbox|semaphore|process";
-  const SV_PORTS = "input|output|inout|ref";
-  const SV_ENDPOINTS = "begin|end";
-  const SV_MOD = "module|endmodule|task|endtask";
-  const SV_STRUCTURE =
-    "interface|endinterface|modport|package|endpackage|class|endclass|function|endfunction|program|endprogram|checker|endchecker|property|endproperty|sequence|endsequence|clocking|endclocking|covergroup|endgroup|generate|endgenerate|fork|join|join_any|join_none";
-  const SV_CONTROL =
-    "always_ff|always_comb|always_latch|always|if|else|case|casex|casez|endcase|default|for|foreach|while|do|unique|unique0|priority|return|wait|posedge|negedge|initial|final|assert|assume|cover|assign";
-  const SV_KEYWORD =
-    "typedef|struct|union|enum|extends|virtual|import|export|parameter|localparam|or|and|xor|xnor|not|nand|nor|constraint|with|inside|dist|solve|before|soft|rand|randc|new|this|super|static|automatic|const|extern|pure|protected|local|null|signed|unsigned";
+  const waveTemplate = [
+    "",
+    "```wave",
+    "[",
+    '  { name: "clk_p,clk_n", wave: "P(.,9)", phase: 5 },',
+    '  { name: "count", wave: "(=,10)", data: "ud(1,10)" },',
+    "],",
+    "[",
+    '  { text: "t_VALID", start: 2, end: 5, head: 20, foot: 66 },',
+    "]",
+    "```",
+    ""
+  ].join("\n");
 
   const newDocumentButton = document.getElementById("new-document-button");
   const openDocumentButton = document.getElementById("open-document-button");
@@ -154,431 +92,25 @@ endmodule
     dirty: false,
     scrollObserver: null,
     previewTimer: null,
+    previewPending: false,
+    previewAnchors: [],
+    renderSerial: 0,
+    rendered: {},
+    renderRequest: null,
+    scrollFrame: null,
+    scrollDirection: null,
+    scrollMap: null,
+    ignoredEditorTop: null,
+    ignoredPreviewTop: null,
     tableRows: 1,
     tableCols: 1,
     monacoReady: false,
-    applyingEditorValue: false,
-    syncingScroll: false
+    applyingEditorValue: false
   };
 
   let monacoEditor = null;
-
-  function escapeHtml(text) {
-    return String(text)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#39;");
-  }
-
-  function classifyKeyword(word) {
-    if (new RegExp(`^(?:${SV_TYPES})$`).test(word)) return "sv-type";
-    if (new RegExp(`^(?:${SV_PORTS})$`).test(word)) return "sv-port";
-    if (new RegExp(`^(?:${SV_STRUCTURE})$`).test(word)) return "sv-structure";
-    if (new RegExp(`^(?:${SV_CONTROL})$`).test(word)) return "sv-control";
-    if (new RegExp(`^(?:${SV_KEYWORD})$`).test(word)) return "sv-keyword";
-    if (new RegExp(`^(?:${SV_ENDPOINTS})$`).test(word)) return "sv-endpoint";
-    if (new RegExp(`^(?:${SV_MOD})$`).test(word)) return "sv-mod";
-    return "sv-keyword";
-  }
-
-  function highlightSystemVerilog(code) {
-    const allWords = [
-      SV_TYPES,
-      SV_PORTS,
-      SV_STRUCTURE,
-      SV_CONTROL,
-      SV_KEYWORD,
-      SV_ENDPOINTS,
-      SV_MOD
-    ].join("|");
-    const tokenRegex = new RegExp(
-      String.raw`(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\`\w+\b)|(\$\w+\b)|(\b(?:${allWords})\b)|(\b\d*\s*'[sS]?[bBhHdDoO][0-9a-fA-F_xXzZ]+|\b\d[\d_]*\b)|([{}()\[\];,:.#@=~+\-*/%<>!?|&^]+)`,
-      "g"
-    );
-
-    let result = "";
-    let lastIndex = 0;
-    let match;
-
-    while ((match = tokenRegex.exec(code)) !== null) {
-      result += escapeHtml(code.slice(lastIndex, match.index));
-      const [full, comment, string, directive, system, keyword, number, operator] = match;
-      let cls = "";
-      if (comment) cls = "sv-comment";
-      else if (string) cls = "sv-string";
-      else if (directive) cls = "sv-directive";
-      else if (system) cls = "sv-function";
-      else if (keyword) cls = classifyKeyword(keyword);
-      else if (number) cls = "sv-number";
-      else if (operator) cls = "sv-operator";
-      result += cls
-        ? `<span class="${cls}">${escapeHtml(full)}</span>`
-        : escapeHtml(full);
-      lastIndex = match.index + full.length;
-    }
-
-    result += escapeHtml(code.slice(lastIndex));
-    return result;
-  }
-
-  function highlightWithRegex(code, tokenRegex, classify) {
-    let result = "";
-    let lastIndex = 0;
-    let match;
-    tokenRegex.lastIndex = 0;
-    while ((match = tokenRegex.exec(code)) !== null) {
-      result += escapeHtml(code.slice(lastIndex, match.index));
-      const cls = classify(match);
-      result += cls
-        ? `<span class="${cls}">${escapeHtml(match[0])}</span>`
-        : escapeHtml(match[0]);
-      lastIndex = match.index + match[0].length;
-    }
-    result += escapeHtml(code.slice(lastIndex));
-    return result;
-  }
-
-  function highlightPython(code) {
-    const keywords =
-      "False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield";
-    const types =
-      "bool|bytearray|bytes|complex|dict|float|frozenset|int|list|memoryview|object|set|str|tuple|type";
-    const builtins =
-      "abs|all|any|bin|callable|chr|classmethod|dir|enumerate|filter|format|getattr|globals|hasattr|hash|help|hex|id|input|isinstance|issubclass|iter|len|map|max|min|next|oct|open|ord|pow|print|property|range|repr|reversed|round|setattr|slice|sorted|staticmethod|sum|super|vars|zip";
-    const tokenRegex = new RegExp(
-      String.raw`([fFrRbBuU]{0,2}"""[\s\S]*?"""|[fFrRbBuU]{0,2}'''[\s\S]*?'''|#.*$|[fFrRbBuU]{0,2}"(?:\\.|[^"\\])*"|[fFrRbBuU]{0,2}'(?:\\.|[^'\\])*')|(\b(?:${keywords})\b)|(\b(?:${types})\b)|(\b(?:${builtins})\b)|(@[A-Za-z_]\w*)|(\bself\b|\bcls\b)|(\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b)|([{}()\[\]:,.=+\-*/%<>!|&^~]+)`,
-      "gm"
-    );
-    return highlightWithRegex(code, tokenRegex, (match) => {
-      if (match[1]) return match[1].trimStart().startsWith("#") ? "sv-comment" : "sv-string";
-      if (match[2]) return "sv-keyword";
-      if (match[3]) return "sv-type";
-      if (match[4]) return "sv-function";
-      if (match[5]) return "sv-function";
-      if (match[6]) return "sv-variable";
-      if (match[7]) return "sv-number";
-      if (match[8]) return "sv-operator";
-      return "";
-    });
-  }
-
-  function highlightBash(code) {
-    const keywords =
-      "if|then|else|elif|fi|for|while|until|do|done|case|esac|function|in|select|time|return|break|continue|exit";
-    const builtins =
-      "echo|printf|cd|ls|pwd|export|unset|read|test|shift|trap|eval|exec|source|alias|unalias|true|false|wait|kill|jobs|local|declare|typeset|readonly|let|mapfile|readarray";
-    const tokenRegex = new RegExp(
-      String.raw`((?<!\$)#[^\n]*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\$\{?[A-Za-z_][\w-]*\}?|\$\d+|\$[#@*?!\-])|(\b(?:${keywords})\b)|(\b(?:${builtins})\b)|(--?[A-Za-z][\w-]*)|(\b\d+\b)|([|;&<>()\[\]{}=!]+)`,
-      "g"
-    );
-    return highlightWithRegex(code, tokenRegex, (match) => {
-      if (match[1]) return "sv-comment";
-      if (match[2]) return "sv-string";
-      if (match[3]) return "sv-variable";
-      if (match[4]) return "sv-control";
-      if (match[5]) return "sv-function";
-      if (match[6]) return "sv-variable";
-      if (match[7]) return "sv-number";
-      if (match[8]) return "sv-operator";
-      return "";
-    });
-  }
-
-  function highlightTcl(code) {
-    const keywords =
-      "proc|set|unset|if|else|elseif|for|foreach|while|switch|catch|return|break|continue|source|package|namespace|expr|global|upvar|variable|eval|uplevel|incr|append";
-    const commands =
-      "puts|gets|open|close|list|lindex|llength|lappend|lrange|lsort|dict|array|string|concat|join|split|regexp|regsub|format|scan|clock|file|glob|cd|pwd|exec|pid|after|update|bind|pack|grid|wm|frame|button|label|entry";
-    const tokenRegex = new RegExp(
-      String.raw`(#[^\n]*)|("(?:\\.|[^"\\])*")|(\$[A-Za-z_:][\w:]*)|(\b(?:${keywords})\b)|(\b(?:${commands})\b)|(\b\d+(?:\.\d+)?\b)|([{}()\[\];])`,
-      "g"
-    );
-    return highlightWithRegex(code, tokenRegex, (match) => {
-      if (match[1]) return "sv-comment";
-      if (match[2]) return "sv-string";
-      if (match[3]) return "sv-variable";
-      if (match[4]) return "sv-keyword";
-      if (match[5]) return "sv-function";
-      if (match[6]) return "sv-number";
-      if (match[7]) return "sv-operator";
-      return "";
-    });
-  }
-
-  function fenceKind(lang) {
-    const normalized = String(lang || "").toLowerCase().trim().split(/\s+/)[0];
-    if (
-      normalized === "systemverilog" ||
-      normalized === "sv" ||
-      normalized === "verilog" ||
-      normalized === "v"
-    ) {
-      return "sv";
-    }
-    if (normalized === "python" || normalized === "py") return "python";
-    if (
-      normalized === "bash" ||
-      normalized === "sh" ||
-      normalized === "shell" ||
-      normalized === "zsh"
-    ) {
-      return "bash";
-    }
-    if (normalized === "tcl" || normalized === "tk" || normalized === "wish") return "tcl";
-    if (
-      normalized === "tree" ||
-      normalized === "filetree" ||
-      normalized === "files" ||
-      normalized === "dir"
-    ) {
-      return "tree";
-    }
-    return null;
-  }
-
-  function highlightFence(lang, text) {
-    const kind = fenceKind(lang);
-    if (kind === "sv") return highlightSystemVerilog(text);
-    if (kind === "python") return highlightPython(text);
-    if (kind === "bash") return highlightBash(text);
-    if (kind === "tcl") return highlightTcl(text);
-    return null;
-  }
-
-  function detectTreeIndentUnit(spaceLengths) {
-    if (!spaceLengths.length) return 2;
-    if (spaceLengths.every((n) => n % 4 === 0)) return 4;
-    if (spaceLengths.every((n) => n % 2 === 0)) return 2;
-    return 1;
-  }
-
-  function leadingTreeDepth(ws, spaceUnit) {
-    let depth = 0;
-    let spaces = 0;
-    for (let i = 0; i < ws.length; i += 1) {
-      if (ws[i] === "\t") {
-        depth += 1 + Math.floor(spaces / spaceUnit);
-        spaces = 0;
-      } else if (ws[i] === " ") {
-        spaces += 1;
-      }
-    }
-    depth += Math.floor(spaces / spaceUnit);
-    return depth;
-  }
-
-  function parseTreeItems(text) {
-    const raw = String(text || "").replace(/\r\n/g, "\n").split("\n");
-    const rows = [];
-    raw.forEach((line) => {
-      if (!line.trim()) return;
-      const match = line.match(/^([ \t]*)(.*)$/);
-      if (!match) return;
-      const name = match[2].replace(/\s+$/, "");
-      if (!name) return;
-      rows.push({ ws: match[1], name: name });
-    });
-    const spaceLengths = rows
-      .map((row) => (row.ws.indexOf("\t") >= 0 ? 0 : row.ws.length))
-      .filter((n) => n > 0);
-    const spaceUnit = detectTreeIndentUnit(spaceLengths);
-    const items = rows.map((row) => ({
-      depth: leadingTreeDepth(row.ws, spaceUnit),
-      name: row.name
-    }));
-    if (!items.length) return items;
-    const minDepth = Math.min.apply(
-      null,
-      items.map((item) => item.depth)
-    );
-    items.forEach((item) => {
-      item.depth -= minDepth;
-    });
-    return items;
-  }
-
-  function isLastAtDepth(items, index, depth) {
-    for (let j = index + 1; j < items.length; j += 1) {
-      if (items[j].depth < depth) return true;
-      if (items[j].depth === depth) return false;
-    }
-    return true;
-  }
-
-  function renderUnicodeTree(text) {
-    const source = String(text || "");
-    if (/[│├└─┌┐┘]/.test(source)) {
-      return escapeHtml(source.replace(/\r\n/g, "\n").replace(/\s+$/, ""));
-    }
-    const items = parseTreeItems(source);
-    if (!items.length) return "";
-    return items
-      .map((item, index) => {
-        let prefix = "";
-        for (let level = 0; level < item.depth; level += 1) {
-          const last = isLastAtDepth(items, index, level + 1);
-          if (level === item.depth - 1) prefix += last ? "└── " : "├── ";
-          else prefix += last ? "     " : "│    ";
-        }
-        const isDir =
-          /\/$/.test(item.name) ||
-          (index + 1 < items.length && items[index + 1].depth > item.depth);
-        const nameClass = isDir ? "tree-dir" : "tree-file";
-        return (
-          `<span class="tree-line">` +
-          (prefix
-            ? `<span class="tree-guide">${escapeHtml(prefix)}</span>`
-            : "") +
-          `<span class="${nameClass}">${escapeHtml(item.name)}</span>` +
-          `</span>`
-        );
-      })
-      .join("\n");
-  }
-
-  function isTreeFence(lang) {
-    const normalized = String(lang || "").toLowerCase().trim().split(/\s+/)[0];
-    return (
-      normalized === "tree" ||
-      normalized === "filetree" ||
-      normalized === "files" ||
-      normalized === "dir"
-    );
-  }
-
-  function shouldHighlight(lang) {
-    const kind = fenceKind(lang);
-    return kind && kind !== "tree";
-  }
-
-  function diagramModeFromLang(lang) {
-    const normalized = String(lang || "").toLowerCase().trim().split(/\s+/)[0];
-    if (normalized === "block" || normalized === "blockio") return "block";
-    if (normalized === "asm" || normalized === "fsm") return "asm";
-    if (normalized === "circuit" || normalized === "sch") return "circuit";
-    return null;
-  }
-
-  let diagramSerial = 0;
-
-  function renderWaveFence(text) {
-    try {
-      if (typeof WaveReact === "undefined") throw new Error("WaveReact failed to load");
-      const svg = WaveReact.render(text);
-      const src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
-      return `<div class="diagram wave-diagram"><img src="${escapeHtml(src)}" alt="Timing waveform"></div>\n`;
-    } catch (error) {
-      return `<div class="diagram-error">Waveform: ${escapeHtml(error.message)}</div>\n`;
-    }
-  }
-
-  function renderDiagramFence(text, mode) {
-    if (typeof BlockIO === "undefined") {
-      return `<div class="diagram-error">Diagram engine failed to load.</div>\n`;
-    }
-    diagramSerial += 1;
-    try {
-      const drawn = BlockIO.render(text, {
-        mode: mode,
-        idPrefix: "doc-" + mode + "-" + diagramSerial
-      });
-      const diagnostics = drawn.diagnostics || [];
-      let html =
-        `<div class="diagram">` +
-        `<button type="button" class="blockio-grid-toggle" aria-pressed="false" title="Toggle routing grid">Grid</button>` +
-        `${drawn.svg}</div>`;
-      if (diagnostics.length) {
-        html +=
-          `<div class="diagram-error">` +
-          diagnostics.map(({ severity, message, loc }) => {
-            const label = severity === "warning" ? "Warning" : "Error";
-            const position = loc ? ` (${loc.line}:${loc.column})` : "";
-            return escapeHtml(`${label}${position}: ${message}`);
-          }).join("<br>") +
-          `</div>`;
-      }
-      if (mode !== "circuit" && typeof BlockIO.generate === "function") {
-        const gen = BlockIO.generate(text, { mode: mode });
-        if (gen.verilog && String(gen.verilog).trim()) {
-          html +=
-            `<details class="diagram-verilog"><summary>Generated Verilog</summary>` +
-            `<pre><code class="language-verilog">${highlightSystemVerilog(gen.verilog)}</code></pre>` +
-            `</details>`;
-        }
-      }
-      return html + "\n";
-    } catch (_) {
-      return `<div class="diagram-error">Could not render diagram.</div>\n`;
-    }
-  }
-
-  function configureMarked() {
-    if (typeof marked === "undefined") {
-      throw new Error("marked.js failed to load");
-    }
-
-    const renderer = new marked.Renderer();
-    const originalCode = renderer.code.bind(renderer);
-
-    renderer.code = function codeRenderer(code, infostring, escaped) {
-      let text = code;
-      let lang = infostring || "";
-      if (code && typeof code === "object") {
-        text = code.text ?? "";
-        lang = code.lang ?? "";
-        escaped = code.escaped;
-      }
-
-      if (String(lang).trim().split(/\s+/, 1)[0].toLowerCase() === "wave") {
-        return renderWaveFence(text);
-      }
-      if (isTreeFence(lang) || fenceKind(lang) === "tree") {
-        const tree = renderUnicodeTree(text);
-        return `<pre class="file-tree"><code class="language-tree">${tree}</code></pre>\n`;
-      }
-      const highlighted = highlightFence(lang, text);
-      if (highlighted != null) {
-        const langClass = escapeHtml(String(lang).split(/\s+/)[0] || "text");
-        return `<pre><code class="language-${langClass}">${highlighted}</code></pre>\n`;
-      }
-      const diagramMode = diagramModeFromLang(lang);
-      if (diagramMode) {
-        return renderDiagramFence(text, diagramMode);
-      }
-
-      try {
-        return originalCode(code, infostring, escaped);
-      } catch (_) {
-        const safe = escapeHtml(text);
-        const langClass = lang ? ` class="language-${escapeHtml(String(lang).split(/\s+/)[0])}"` : "";
-        return `<pre><code${langClass}>${safe}</code></pre>\n`;
-      }
-    };
-
-    marked.setOptions({
-      gfm: true,
-      breaks: false,
-      renderer
-    });
-    marked.use({
-      extensions: [{
-        name: "signalName",
-        level: "inline",
-        start(source) {
-          return source.indexOf("[[");
-        },
-        tokenizer(source) {
-          const match = /^\[\[([A-Za-z0-9_][A-Za-z0-9_$.\[\]:-]*?)\]\](?!\])/.exec(source);
-          if (match) return { type: "signalName", raw: match[0], name: match[1] };
-        },
-        renderer(token) {
-          return `<span class="signal-name">${escapeHtml(token.name)}</span>`;
-        }
-      }]
-    });
-  }
+  let renderWorker;
+  let workerBusy = false;
 
 
   function slugify(text, used) {
@@ -600,11 +132,6 @@ endmodule
     root.querySelectorAll("h1, h2, h3").forEach((heading) => {
       heading.id = prefix + slugify(heading.textContent, used);
     });
-  }
-
-  function renderMarkdownInto(target, source, headingPrefix = "") {
-    target.innerHTML = marked.parse(source);
-    assignHeadingIds(target, headingPrefix);
   }
 
   function updateIdentity(root) {
@@ -670,7 +197,7 @@ endmodule
   }
 
   function setStatus(message) {
-    docStatus.textContent = message || "";
+    if (docStatus.textContent !== (message || "")) docStatus.textContent = message || "";
   }
 
   function setDirty(isDirty) {
@@ -724,59 +251,226 @@ endmodule
     const height = sourceEditorHost.clientHeight;
     if (width > 0 && height > 0) {
       monacoEditor.layout({ width, height });
+      previewGeometryChanged();
+    }
+  }
+
+  function requestRender(mode, source, followEdit = false) {
+    const preview = mode === "edit";
+    if (state.renderRequest?.mode === mode && state.renderRequest.source === source) return;
+    if (state.rendered[mode] === source) {
+      state.renderRequest = null;
+      return;
+    }
+
+    const request = { id: ++state.renderSerial, mode, preview, source, followEdit, edits: [] };
+    state.renderRequest = request;
+    if (typeof Worker === "function" && renderWorker === undefined) {
+      try {
+        renderWorker = new Worker("./preview-worker.js?v=28");
+        renderWorker.onmessage = ({ data }) => {
+          workerBusy = false;
+          finishRender(data);
+          postRenderRequest();
+        };
+        renderWorker.onerror = () => {
+          renderWorker.terminate();
+          renderWorker = null;
+          if (state.renderRequest) renderOnMainThread(state.renderRequest);
+        };
+      } catch {
+        renderWorker = null;
+      }
+    }
+    if (renderWorker) {
+      postRenderRequest();
+    } else {
+      renderOnMainThread(request);
+    }
+  }
+
+  function postRenderRequest() {
+    if (workerBusy || !state.renderRequest) return;
+    const { id, source, preview } = state.renderRequest;
+    workerBusy = true;
+    renderWorker.postMessage({ id, source, preview });
+  }
+
+  function renderOnMainThread(request) {
+    // Local file URLs can prevent worker creation. Keep document viewing available there.
+    window.setTimeout(() => {
+      if (state.renderRequest !== request) return;
+      try {
+        finishRender({
+          id: request.id,
+          html: DocMarkdown.render(request.source, request.preview)
+        });
+      } catch (error) {
+        finishRender({ id: request.id, error: error.message });
+      }
+    }, 0);
+  }
+
+  function finishRender({ id, html, error }) {
+    const request = state.renderRequest;
+    if (!request || request.id !== id || request.mode !== state.mode) return;
+    state.renderRequest = null;
+    if (error) {
+      setStatus("Could not render Markdown. " + error);
+      return;
+    }
+    if (request.preview && state.markdown === state.rendered.edit) return;
+
+    const root = request.preview ? editorPreview : documentView;
+    root.innerHTML = html;
+    assignHeadingIds(root, request.preview ? "preview-" : "");
+    updateIdentity(root);
+    rebuildToc(root);
+    state.rendered[request.mode] = request.source;
+
+    if (request.preview) {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_COMMENT);
+      const anchors = [];
+      while (walker.nextNode()) {
+        const comment = walker.currentNode;
+        const match = /^docio-source:(\d+)$/.exec(comment.data);
+        if (!match || !comment.nextElementSibling) continue;
+        const sourceOffset = Number(match[1]);
+        const offset = request.edits.reduce(remapOffset, sourceOffset);
+        anchors.push({ element: comment.nextElementSibling, sourceOffset, offset });
+      }
+      state.previewAnchors = anchors;
+      state.scrollMap = null;
+      state.scrollDirection = null;
+      syncPreviewToEditor(request.followEdit);
     }
   }
 
   function schedulePreviewUpdate() {
-    setStatus("Updating preview…");
-    window.clearTimeout(state.previewTimer);
+    if (state.mode !== "edit") return;
+    if (state.previewTimer !== null) {
+      state.previewPending = true;
+      return;
+    }
+
+    // Render the first edit immediately, then sample the latest source during a burst.
+    requestRender("edit", state.markdown, true);
     state.previewTimer = window.setTimeout(() => {
-      updatePreview();
-      setDirty(state.markdown !== state.savedMarkdown);
-    }, 220);
+      state.previewTimer = null;
+      if (!state.previewPending) return;
+      state.previewPending = false;
+      schedulePreviewUpdate();
+    }, PREVIEW_INTERVAL);
   }
 
-  function runScrollSync(callback) {
-    if (state.syncingScroll || state.mode !== "edit") return;
-    state.syncingScroll = true;
-    callback();
-    window.requestAnimationFrame(() => {
-      state.syncingScroll = false;
+  function remapOffset(offset, changes) {
+    let delta = 0;
+    for (const { rangeOffset, rangeLength, text } of changes) {
+      if (offset < rangeOffset) break;
+      if (offset < rangeOffset + rangeLength) return rangeOffset + delta;
+      delta += text.length - rangeLength;
+    }
+    return offset + delta;
+  }
+
+  function editorValueChanged(changes = []) {
+    if (state.applyingEditorValue) return;
+    const value = getEditorValue();
+    if (value === state.markdown) return;
+    state.markdown = value;
+    const edits = [...changes].reverse();
+    if (state.renderRequest?.preview) state.renderRequest.edits.push(edits);
+    for (const anchor of state.previewAnchors) {
+      anchor.offset = value === state.rendered.edit
+        ? anchor.sourceOffset
+        : remapOffset(anchor.offset, edits);
+    }
+    state.scrollMap = null;
+    setDirty(value !== state.savedMarkdown);
+    schedulePreviewUpdate();
+    queueScrollSync("editor");
+  }
+
+  function queueScrollSync(direction) {
+    if (state.mode !== "edit" || !monacoEditor) return;
+    state.scrollDirection = direction;
+    if (state.scrollFrame !== null) return;
+    state.scrollFrame = window.requestAnimationFrame(() => {
+      const next = state.scrollDirection;
+      state.scrollDirection = null;
+      state.scrollFrame = null;
+      if (state.mode !== "edit") return;
+      if (next === "editor") syncPreviewToEditor();
+      if (next === "preview") syncEditorToPreview();
     });
   }
 
-  function syncPreviewToEditor() {
-    if (!monacoEditor) return;
-    const editorMax =
-      monacoEditor.getScrollHeight() - monacoEditor.getLayoutInfo().height;
+  function getScrollMap() {
+    if (state.scrollMap) return state.scrollMap;
+    const model = monacoEditor.getModel();
+    const editorHeight = monacoEditor.getScrollHeight();
+    const previewHeight = editorPreview.scrollHeight;
+    const previewTop = editorPreview.getBoundingClientRect().top - editorPreview.scrollTop;
+    const points = [{ editor: 0, preview: 0 }];
+
+    for (const { element, offset } of state.previewAnchors) {
+      const { lineNumber, column } = model.getPositionAt(offset);
+      const editor = Math.max(0, monacoEditor.getTopForPosition(lineNumber, column) - 12);
+      const preview = Math.max(0, element.getBoundingClientRect().top - previewTop - 12);
+      const previous = points[points.length - 1];
+      if (editor > previous.editor && preview > previous.preview) points.push({ editor, preview });
+    }
+    points.push({ editor: editorHeight, preview: previewHeight });
+    state.scrollMap = points;
+    return points;
+  }
+
+  function linkedScrollTop(from, to, top, sourceMax, targetMax) {
+    if (top <= 0 || sourceMax <= 0 || targetMax <= 0) return 0;
+    if (top >= sourceMax - 1) return targetMax;
+    const points = getScrollMap();
+    const index = points.findIndex((point) => point[from] >= top);
+    if (index <= 0) return Math.min(top, targetMax);
+    const start = points[index - 1];
+    const end = points[index];
+    const fraction = (top - start[from]) / (end[from] - start[from]);
+    return Math.min(targetMax, start[to] + fraction * (end[to] - start[to]));
+  }
+
+  function syncPreviewToEditor(followEdit = false) {
+    if (!monacoEditor || !state.previewAnchors.length) return;
+    const editorMax = monacoEditor.getScrollHeight() - monacoEditor.getLayoutInfo().height;
     const previewMax = editorPreview.scrollHeight - editorPreview.clientHeight;
-    const ratio = editorMax > 0 ? monacoEditor.getScrollTop() / editorMax : 0;
-    editorPreview.scrollTop = Math.max(0, previewMax) * Math.min(1, ratio);
+    const editorTop = monacoEditor.getScrollTop();
+    let position = linkedScrollTop("editor", "preview", editorTop, editorMax, previewMax);
+    if (followEdit && monacoEditor.hasTextFocus()) {
+      const { lineNumber, column } = monacoEditor.getPosition();
+      const editTop = monacoEditor.getTopForPosition(lineNumber, column) - 12;
+      if (editTop >= editorTop && editTop < editorTop + monacoEditor.getLayoutInfo().height) {
+        const editPreviewTop = linkedScrollTop(
+          "editor", "preview", editTop, monacoEditor.getScrollHeight(), editorPreview.scrollHeight
+        );
+        const margin = Math.min(40, editorPreview.clientHeight / 5);
+        const bottom = position + editorPreview.clientHeight - margin;
+        if (editPreviewTop > bottom) position += editPreviewTop - bottom;
+      }
+    }
+    editorPreview.scrollTop = position;
+    state.ignoredPreviewTop = editorPreview.scrollTop;
   }
 
   function syncEditorToPreview() {
-    if (!monacoEditor) return;
+    if (!monacoEditor || !state.previewAnchors.length) return;
+    const editorMax = monacoEditor.getScrollHeight() - monacoEditor.getLayoutInfo().height;
     const previewMax = editorPreview.scrollHeight - editorPreview.clientHeight;
-    const editorMax =
-      monacoEditor.getScrollHeight() - monacoEditor.getLayoutInfo().height;
-    const ratio = previewMax > 0 ? editorPreview.scrollTop / previewMax : 0;
-    monacoEditor.setScrollTop(
-      Math.max(0, editorMax) * Math.min(1, ratio),
-      monaco.editor.ScrollType.Immediate
-    );
+    const position = linkedScrollTop("preview", "editor", editorPreview.scrollTop, previewMax, editorMax);
+    state.ignoredEditorTop = position;
+    monacoEditor.setScrollTop(position, monaco.editor.ScrollType.Immediate);
   }
 
-  function renderView() {
-    renderMarkdownInto(documentView, state.markdown);
-    updateIdentity(documentView);
-    rebuildToc(documentView);
-  }
-
-  function updatePreview() {
-    renderMarkdownInto(editorPreview, getEditorValue(), "preview-");
-    updateIdentity(editorPreview);
-    rebuildToc(editorPreview);
-    syncPreviewToEditor();
+  function previewGeometryChanged() {
+    state.scrollMap = null;
+    queueScrollSync("editor");
   }
 
   function updateModeToggle() {
@@ -786,6 +480,12 @@ endmodule
   }
 
   function setMode(mode) {
+    window.clearTimeout(state.previewTimer);
+    state.previewTimer = null;
+    state.previewPending = false;
+    state.renderRequest = null;
+    state.scrollMap = null;
+    state.scrollDirection = null;
     state.mode = mode;
     app.dataset.mode = mode;
     document.documentElement.classList.toggle("is-editing", mode === "edit");
@@ -801,11 +501,22 @@ endmodule
 
     if (isEdit) {
       setEditorValue(state.markdown);
-      updatePreview();
+      const editorSource = getEditorValue();
+      if (state.rendered.edit === editorSource) {
+        for (const anchor of state.previewAnchors) anchor.offset = anchor.sourceOffset;
+        updateIdentity(editorPreview);
+        rebuildToc(editorPreview);
+        queueScrollSync("editor");
+      }
+      requestRender("edit", editorSource);
       focusEditor();
       setDirty(state.markdown !== state.savedMarkdown);
     } else if (isView) {
-      renderView();
+      if (state.rendered.view === state.markdown) {
+        updateIdentity(documentView);
+        rebuildToc(documentView);
+      }
+      requestRender("view", state.markdown);
       setStatus(state.dirty ? "Unsaved changes" : "");
     }
   }
@@ -860,10 +571,6 @@ endmodule
         state.markdown = text;
         syncSavedBaseline();
         setMode(state.mode === "launch" ? "view" : "edit");
-        if (state.mode === "edit") {
-          setEditorValue(text);
-          updatePreview();
-        }
         setStatus(`Opened ${state.fileName}`);
         return;
       } catch (error) {
@@ -882,12 +589,6 @@ endmodule
     state.markdown = text;
     syncSavedBaseline();
     setMode(state.mode === "launch" || state.mode === "view" ? "view" : "edit");
-    if (state.mode === "edit") {
-      setEditorValue(text);
-      updatePreview();
-    } else {
-      renderView();
-    }
     setStatus(`Opened ${state.fileName}`);
   }
 
@@ -981,9 +682,6 @@ endmodule
     );
     monacoEditor.setPosition(endPos);
     monacoEditor.focus();
-    state.markdown = monacoEditor.getValue();
-    setDirty(state.markdown !== state.savedMarkdown);
-    schedulePreviewUpdate();
   }
 
   function wrapOrInsert(options) {
@@ -1010,18 +708,6 @@ endmodule
 
   function applyHelper(kind) {
     switch (kind) {
-      case "title":
-        wrapOrInsert({
-          empty: "\n# Title\n",
-          transformSelection: (selected) => `\n# ${selected.trim()}\n`
-        });
-        break;
-      case "subtitle":
-        wrapOrInsert({
-          empty: "\n## Subtitle\n",
-          transformSelection: (selected) => `\n## ${selected.trim()}\n`
-        });
-        break;
       case "code":
         wrapOrInsert({
           empty:
@@ -1050,17 +736,8 @@ endmodule
       case "diagram":
         insertAtCursor(diagramTemplate);
         break;
-      case "block":
-        insertAtCursor(diagramFenceTemplates.block);
-        break;
-      case "asm":
-        insertAtCursor(diagramFenceTemplates.asm);
-        break;
-      case "circuit":
-        insertAtCursor(diagramFenceTemplates.circuit);
-        break;
       case "wave":
-        insertAtCursor(diagramFenceTemplates.wave);
+        insertAtCursor(waveTemplate);
         break;
       default:
         break;
@@ -1217,17 +894,19 @@ endmodule
       }
     });
 
-    monacoEditor.onDidChangeModelContent(() => {
-      if (state.applyingEditorValue) return;
-      state.markdown = monacoEditor.getValue();
-      setDirty(state.markdown !== state.savedMarkdown);
-      schedulePreviewUpdate();
+    monacoEditor.onDidChangeModelContent((event) => {
+      editorValueChanged(event.changes);
     });
 
     monacoEditor.onDidScrollChange((event) => {
-      if (!event.scrollTopChanged) return;
-      runScrollSync(syncPreviewToEditor);
+      if (event.scrollHeightChanged) state.scrollMap = null;
+      if (!event.scrollTopChanged || state.applyingEditorValue) return;
+      const expected = state.ignoredEditorTop;
+      state.ignoredEditorTop = null;
+      if (expected !== null && Math.abs(event.scrollTop - expected) < 1) return;
+      queueScrollSync("editor");
     });
+    monacoEditor.onDidLayoutChange(previewGeometryChanged);
 
     monacoEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
       saveDocument();
@@ -1280,6 +959,7 @@ endmodule
   function applyTheme(theme) {
     const next = theme === "light" ? "light" : "dark";
     document.documentElement.dataset.theme = next;
+    themeToggle.setAttribute("aria-pressed", String(next === "dark"));
     const themeColor = next === "light" ? "#ffffff" : "#0b1118";
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.content = themeColor;
@@ -1388,10 +1068,17 @@ endmodule
     editorPreview.addEventListener(
       "scroll",
       () => {
-        runScrollSync(syncEditorToPreview);
+        const expected = state.ignoredPreviewTop;
+        state.ignoredPreviewTop = null;
+        if (expected !== null && Math.abs(editorPreview.scrollTop - expected) < 1) return;
+        queueScrollSync("preview");
       },
       { passive: true }
     );
+    editorPreview.addEventListener("load", (event) => {
+      if (!event.target.matches("img[data-wave-theme]")) previewGeometryChanged();
+    }, true);
+    editorPreview.addEventListener("toggle", previewGeometryChanged, true);
 
     editorFindButton.addEventListener("click", () => {
       if (!monacoEditor) return;
@@ -1427,10 +1114,9 @@ endmodule
           target.getBoundingClientRect().top -
           editorPreview.getBoundingClientRect().top -
           12;
-        editorPreview.scrollTo({
-          top: editorPreview.scrollTop + offset,
-          behavior: "smooth"
-        });
+        editorPreview.scrollTop += offset;
+        state.ignoredPreviewTop = null;
+        queueScrollSync("preview");
       } else {
         target.scrollIntoView({ behavior: "smooth", block: "start" });
         try {
@@ -1442,18 +1128,6 @@ endmodule
     });
 
     document.addEventListener("click", closeFloatingUi);
-
-    document.addEventListener("click", (event) => {
-      const toggle = event.target.closest(".blockio-grid-toggle");
-      if (!toggle) return;
-      const wrap = toggle.closest(".diagram");
-      const svg = wrap && wrap.querySelector("svg.blockio-diagram");
-      if (!svg) return;
-      const on = svg.getAttribute("data-blockio-grid") !== "on";
-      svg.setAttribute("data-blockio-grid", on ? "on" : "off");
-      toggle.classList.toggle("is-active", on);
-      toggle.setAttribute("aria-pressed", on ? "true" : "false");
-    });
 
     window.addEventListener("beforeunload", (event) => {
       if (!state.dirty) return;
@@ -1495,7 +1169,6 @@ endmodule
   }
 
   async function init() {
-    configureMarked();
     buildTablePicker();
     bindEvents();
     initThemeAndSidebar();

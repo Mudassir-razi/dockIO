@@ -8,7 +8,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=23">
+  <link rel="stylesheet" href="./styles.css?v=28">
   <title>Portable Documentation</title>
 </head>
 <body>
@@ -89,16 +89,10 @@
     <div class="workspace">
       <header id="helper-banner" class="helper-banner" hidden aria-label="Markdown helpers">
         <div class="helper-row">
-          <button class="helper-button" type="button" data-insert="title" title="Title">Title</button>
-          <button class="helper-button" type="button" data-insert="subtitle" title="Subtitle">Subtitle</button>
           <button class="helper-button" type="button" data-insert="code" title="Code block">Code block</button>
           <button class="helper-button" type="button" data-insert="tree" title="File tree">Tree</button>
           <button class="helper-button" type="button" data-insert="diagram" title="SVG diagram">SVG diagram</button>
-          <button class="helper-button" type="button" data-insert="block" title="Block diagram">Block</button>
-          <button class="helper-button" type="button" data-insert="asm" title="ASM chart">ASM</button>
-          <button class="helper-button" type="button" data-insert="circuit" title="Circuit diagram">Circuit</button>
           <button class="helper-button" type="button" data-insert="wave" title="Timing waveform">Wave</button>
-          <button class="helper-button" type="button" data-insert="signal" title="Variable name (Ctrl+B)">Variable name</button>
           <div class="table-helper">
             <button id="table-helper-button" class="helper-button" type="button" aria-haspopup="true" aria-expanded="false" title="Table">Table</button>
             <div id="table-picker" class="table-picker" hidden>
@@ -167,9 +161,9 @@
   <input id="markdown-file-input" type="file" accept=".md,.markdown,text/markdown" hidden>
 
   <script src="./vendor/marked.umd.js"></script>
-  <script src="./vendor/blockio.js?v=22"></script>
-  <script src="./vendor/wavereact.js?v=23"></script>
+  <script src="./vendor/wavereact.js?v=27"></script>
+  <script src="./markdown-renderer.js?v=28"></script>
   <script src="./vendor/monaco/vs/loader.js"></script>
-  <script src="./app.js?v=23"></script>
+  <script src="./app.js?v=28"></script>
 </body>
 </html>
