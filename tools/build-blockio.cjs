@@ -12,7 +12,7 @@ if (build.status !== 0) process.exit(build.status ?? 1);
 
 (async () => {
   await mkdir(path.join(destination, "assets"), { recursive: true });
-  for (const file of ["index.html", "assets/index.js", "assets/index.css"]) {
+  for (const file of ["index.html", "favicon.svg", "assets/index.js", "assets/index.css"]) {
     await copyFile(path.join(blockio, "dist", file), path.join(destination, file));
   }
 })().catch(error => {

@@ -1,24 +1,27 @@
 /* Portable Documentation offline cache */
-const CACHE_NAME = "portable-docs-v29";
+const CACHE_NAME = "portable-docs-v35";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./styles.css",
-  "./styles.css?v=29",
+  "./styles.css?v=33",
   "./app.js",
-  "./app.js?v=29",
-  "./markdown-renderer.js?v=29",
-  "./preview-worker.js?v=29",
-  "./manifest.webmanifest",
+  "./app.js?v=35",
+  "./markdown-renderer.js?v=35",
+  "./preview-worker.js?v=35",
+  "./manifest.webmanifest?v=34",
   "./vendor/marked.umd.js",
+  "./vendor/dompurify.min.js",
   "./vendor/blockio/index.html?dockio",
+  "./vendor/blockio/favicon.svg",
   "./vendor/blockio/assets/index.js",
   "./vendor/blockio/assets/index.css",
-  "./vendor/wavereact.js?v=27",
+  "./vendor/wavereact.js?v=35",
   "./vendor/monaco/vs/loader.js",
-  "./icons/icon-192.png",
-  "./icons/icon-512.png",
-  "./icons/apple-touch-icon.png"
+  "./icons/favicon.svg",
+  "./icons/icon-192.png?v=34",
+  "./icons/icon-512.png?v=34",
+  "./icons/apple-touch-icon.png?v=34"
 ];
 
 self.addEventListener("install", (event) => {

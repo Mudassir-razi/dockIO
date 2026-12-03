@@ -60,13 +60,15 @@ endmodule
   const openDocumentButton = document.getElementById("open-document-button");
   const saveDocumentButton = document.getElementById("save-document-button");
   const modeToggle = document.getElementById("mode-toggle");
-  const themeToggle = document.getElementById("theme-toggle");
+  const themeSelect = document.getElementById("theme-select");
   const sidebarToggle = document.getElementById("sidebar-toggle");
   const helperBanner = document.getElementById("helper-banner");
   const blockioDialog = document.getElementById("blockio-dialog");
-  const blockioFrame = document.getElementById("blockio-frame");
-  let blockioEdit = null;
-  let blockioReady = false;
+  let diagramFrame = document.getElementById("blockio-frame");
+  const diagramNameInput = document.getElementById("diagram-name");
+  const diagramStatus = document.getElementById("diagram-status");
+  const DRAW_ORIGIN = "https://embed.diagrams.net";
+  let diagramEdit = null;
   const viewShell = document.getElementById("view-shell");
   const editorShell = document.getElementById("editor-shell");
   const documentView = document.getElementById("document-view");
@@ -91,6 +93,8 @@ endmodule
     mode: "launch",
     markdown: "",
     savedMarkdown: "",
+    diagrams: new Map(),
+    savedDiagrams: null,
     fileName: "untitled.md",
     fileHandle: null,
     dirty: false,
@@ -219,7 +223,19 @@ endmodule
 
   function syncSavedBaseline() {
     state.savedMarkdown = state.markdown;
+    state.savedDiagrams = state.diagrams;
     setDirty(false);
+  }
+
+  function documentChanged() {
+    return state.markdown !== state.savedMarkdown || state.diagrams !== state.savedDiagrams;
+  }
+
+  function loadDocumentText(text) {
+    const { markdown, diagrams } = DocMarkdown.readDocument(text);
+    state.markdown = markdown;
+    state.diagrams = diagrams;
+    state.rendered = {};
   }
 
   function getEditorValue() {
@@ -271,7 +287,7 @@ endmodule
     state.renderRequest = request;
     if (typeof Worker === "function" && renderWorker === undefined) {
       try {
-        renderWorker = new Worker("./preview-worker.js?v=29");
+        renderWorker = new Worker("./preview-worker.js?v=35");
         renderWorker.onmessage = ({ data }) => {
           workerBusy = false;
           finishRender(data);
@@ -326,22 +342,29 @@ endmodule
     if (request.preview && state.markdown === state.rendered.edit) return;
 
     const root = request.preview ? editorPreview : documentView;
-    root.innerHTML = html;
+    if (!window.DOMPurify?.isSupported) {
+      root.textContent = request.source;
+      setStatus("The Markdown renderer could not load. Showing source text.");
+      return;
+    }
+    root.replaceChildren(DOMPurify.sanitize(html, {
+      RETURN_DOM_FRAGMENT: true,
+      USE_PROFILES: { html: true, svg: true, svgFilters: true },
+      FORBID_TAGS: ["style", "form"],
+    }));
+    hydrateDiagrams(root);
     assignHeadingIds(root, request.preview ? "preview-" : "");
     updateIdentity(root);
     rebuildToc(root);
     state.rendered[request.mode] = request.source;
 
     if (request.preview) {
-      const walker = document.createTreeWalker(root, NodeFilter.SHOW_COMMENT);
       const anchors = [];
-      while (walker.nextNode()) {
-        const comment = walker.currentNode;
-        const match = /^docio-source:(\d+)$/.exec(comment.data);
-        if (!match || !comment.nextElementSibling) continue;
-        const sourceOffset = Number(match[1]);
+      for (const marker of root.querySelectorAll(":scope > [data-docio-source]")) {
+        const sourceOffset = Number(marker.dataset.docioSource);
+        if (!Number.isSafeInteger(sourceOffset) || sourceOffset < 0 || sourceOffset > request.source.length || !marker.nextElementSibling) continue;
         const offset = request.edits.reduce(remapOffset, sourceOffset);
-        anchors.push({ element: comment.nextElementSibling, sourceOffset, offset });
+        anchors.push({ element: marker.nextElementSibling, sourceOffset, offset });
       }
       state.previewAnchors = anchors;
       state.scrollMap = null;
@@ -390,7 +413,7 @@ endmodule
         : remapOffset(anchor.offset, edits);
     }
     state.scrollMap = null;
-    setDirty(value !== state.savedMarkdown);
+    setDirty(documentChanged());
     schedulePreviewUpdate();
     queueScrollSync("editor");
   }
@@ -514,7 +537,7 @@ endmodule
       }
       requestRender("edit", editorSource);
       focusEditor();
-      setDirty(state.markdown !== state.savedMarkdown);
+      setDirty(documentChanged());
     } else if (isView) {
       if (state.rendered.view === state.markdown) {
         updateIdentity(documentView);
@@ -529,7 +552,7 @@ endmodule
     if (state.mode === "launch") return;
     if (state.mode === "edit") {
       state.markdown = getEditorValue();
-      setDirty(state.markdown !== state.savedMarkdown);
+      setDirty(documentChanged());
       setMode("view");
       return;
     }
@@ -543,7 +566,7 @@ endmodule
 
   function startNewDocument() {
     if (!confirmDiscardIfNeeded()) return;
-    state.markdown = blankDocumentTemplate;
+    loadDocumentText(blankDocumentTemplate);
     state.fileName = "untitled.md";
     state.fileHandle = null;
     syncSavedBaseline();
@@ -572,7 +595,7 @@ endmodule
         const text = await file.text();
         state.fileHandle = handle;
         state.fileName = file.name || "document.md";
-        state.markdown = text;
+        loadDocumentText(text);
         syncSavedBaseline();
         setMode(state.mode === "launch" ? "view" : "edit");
         setStatus(`Opened ${state.fileName}`);
@@ -590,7 +613,7 @@ endmodule
     const text = await file.text();
     state.fileHandle = null;
     state.fileName = file.name || "document.md";
-    state.markdown = text;
+    loadDocumentText(text);
     syncSavedBaseline();
     setMode(state.mode === "launch" || state.mode === "view" ? "view" : "edit");
     setStatus(`Opened ${state.fileName}`);
@@ -621,13 +644,21 @@ endmodule
     if (state.mode === "edit") {
       state.markdown = getEditorValue();
     }
+    const markdown = state.markdown;
+    const diagrams = state.diagrams;
+    const content = DocMarkdown.writeDocument(markdown, diagrams);
+    const markSaved = () => {
+      state.savedMarkdown = markdown;
+      state.savedDiagrams = diagrams;
+      setDirty(documentChanged());
+    };
 
     if (state.fileHandle && state.fileHandle.createWritable) {
       try {
         const writable = await state.fileHandle.createWritable();
-        await writable.write(state.markdown);
+        await writable.write(content);
         await writable.close();
-        syncSavedBaseline();
+        markSaved();
         setStatus(`Saved ${state.fileName}`);
         return;
       } catch (error) {
@@ -650,11 +681,11 @@ endmodule
           ]
         });
         const writable = await handle.createWritable();
-        await writable.write(state.markdown);
+        await writable.write(content);
         await writable.close();
         state.fileHandle = handle;
         state.fileName = handle.name || state.fileName;
-        syncSavedBaseline();
+        markSaved();
         setStatus(`Saved ${state.fileName}`);
         return;
       } catch (error) {
@@ -665,8 +696,8 @@ endmodule
     const filename = state.fileName.endsWith(".md")
       ? state.fileName
       : safeFilename(state.markdown, "md");
-    downloadBlob(state.markdown, "text/markdown;charset=utf-8", filename);
-    syncSavedBaseline();
+    downloadBlob(content, "text/markdown;charset=utf-8", filename);
+    markSaved();
     setStatus(`Downloaded ${filename}`);
   }
 
@@ -688,57 +719,171 @@ endmodule
     monacoEditor.focus();
   }
 
-  function openBlockDiagram(existing = null) {
-    if (!monacoEditor) return;
+  const diagramImages = new WeakMap();
+  const emptyDraw = '<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel>';
+
+  function hydrateDiagrams(root) {
+    for (const figure of root.querySelectorAll("[data-diagram-kind][data-diagram-name]")) {
+      const { diagramKind: kind, diagramName: name } = figure.dataset;
+      const match = state.diagrams.get(DocMarkdown.diagramKey(name));
+      const entry = match?.kind === kind ? match : null;
+      const image = figure.querySelector(".diagram-image");
+      const caption = figure.querySelector("figcaption");
+      const button = figure.querySelector(".blockio-edit");
+      if (!image || !caption || !button) continue;
+      if (entry && !diagramImages.has(entry)) {
+        try {
+          diagramImages.set(entry, DocMarkdown.diagramImage(entry));
+        } catch {
+          diagramImages.set(entry, "");
+        }
+      }
+      const markup = entry ? diagramImages.get(entry) : "";
+      if (markup) {
+        if (image.diagramEntry !== entry) image.innerHTML = markup;
+      } else {
+        image.textContent = entry ? "No saved preview." : "Diagram not found.";
+      }
+      image.diagramEntry = entry;
+      caption.textContent = entry?.name || name || (kind === "draw" ? "Draw.io diagram" : "BlockIO diagram");
+      button.textContent = entry ? "Edit diagram" : "Create diagram";
+    }
+  }
+
+  function openDiagram(kind, reference = null) {
+    if (!monacoEditor || blockioDialog.open) return;
     if (location.protocol === "file:") {
-      setStatus("Start dockIO with npm start to use the BlockIO editor.");
+      setStatus("Start dockIO with npm start to use the diagram editors.");
       return;
     }
     const model = monacoEditor.getModel();
     const selection = monacoEditor.getSelection();
-    blockioEdit = {
-      model,
-      version: model.getVersionId(),
-      start: existing?.start ?? model.getOffsetAt(selection.getStartPosition()),
-      end: existing?.end ?? model.getOffsetAt(selection.getEndPosition()),
-      diagram: existing?.diagram ?? null,
+    const match = state.diagrams.get(DocMarkdown.diagramKey(reference?.name ?? ""));
+    const entry = match?.kind === kind ? match : null;
+    const name = entry?.name || reference?.name || (kind === "draw" ? "Draw diagram" : "Block diagram");
+    diagramEdit = {
+      kind, entry, model, reference, version: model.getVersionId(),
+      start: reference?.start ?? model.getOffsetAt(selection.getStartPosition()),
+      end: reference?.end ?? model.getOffsetAt(selection.getEndPosition()),
     };
+    diagramNameInput.readOnly = !!entry;
+    diagramNameInput.value = name;
+    document.getElementById("blockio-title").textContent = kind === "draw" ? "Draw.io" : "BlockIO";
+    diagramStatus.textContent = kind === "draw" ? "Connecting to Draw.io?" : "Loading BlockIO?";
+
+    const frame = diagramFrame.cloneNode(false);
+    const edit = diagramEdit;
+    frame.title = kind === "draw" ? "Draw.io editor" : "BlockIO editor";
+    if (kind === "draw") {
+      frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-downloads allow-popups");
+      frame.src = DRAW_ORIGIN + "/?embed=1&proto=json&spin=1&libraries=1&themes=1&noSaveBtn=1&noExitBtn=1";
+      edit.timer = setTimeout(() => {
+        if (diagramEdit === edit) diagramStatus.textContent = "Draw.io is unavailable. Check your connection and reopen it.";
+      }, 25000);
+    } else {
+      frame.removeAttribute("sandbox");
+      frame.src = "./vendor/blockio/index.html?dockio";
+      frame.addEventListener("load", () => {
+        if (diagramEdit !== edit || !blockioDialog.open) return;
+        diagramStatus.textContent = "";
+        frame.contentWindow.postMessage({
+          type: "docio:blockio-load",
+          diagram: entry?.diagram,
+          theme: document.documentElement.dataset.theme,
+        }, location.origin);
+      }, { once: true });
+    }
+    diagramFrame.replaceWith(frame);
+    diagramFrame = frame;
     blockioDialog.showModal();
-    if (blockioReady) loadBlockDiagram();
-    else if (!blockioFrame.hasAttribute("src")) blockioFrame.src = "./vendor/blockio/index.html?dockio";
   }
 
-  function loadBlockDiagram() {
-    if (!blockioEdit || !blockioDialog.open) return;
-    blockioFrame.contentWindow.postMessage({
-      type: "docio:blockio-load",
-      diagram: blockioEdit.diagram,
-      theme: document.documentElement.dataset.theme,
-    }, location.origin);
+  function resolvedDiagramName(edit) {
+    if (edit.entry) return edit.entry.name;
+    const name = DocMarkdown.diagramName(diagramNameInput.value);
+    if (!name) {
+      diagramStatus.textContent = "Enter a diagram name on one line, without backticks or tildes.";
+      diagramNameInput.focus();
+      return null;
+    }
+    return DocMarkdown.uniqueDiagramName(state.diagrams, name);
   }
 
-  function applyBlockDiagram(event) {
-    const { data } = event;
-    if (event.origin !== location.origin || event.source !== blockioFrame.contentWindow
-      || data?.type !== "blockio:apply" || !blockioDialog.open || !blockioEdit) return;
-    const { model, version, start, end } = blockioEdit;
-    if (!Array.isArray(data.diagram?.components) || !Array.isArray(data.diagram.wires) || typeof data.svg !== "string") return;
+  function saveDiagram(edit, payload, name) {
+    const { model, version, start, end, kind, entry, reference } = edit;
     if (monacoEditor.getModel() !== model || model.getVersionId() !== version) {
       blockioDialog.close();
       setStatus("The Markdown changed while the diagram was open. Open the diagram again to edit it.");
       return;
     }
-    const from = model.getPositionAt(start);
-    const to = model.getPositionAt(end);
-    const range = new monaco.Range(from.lineNumber, from.column, to.lineNumber, to.column);
-    const fence = "```blockio-diagram\n" + JSON.stringify({ diagram: data.diagram, svg: data.svg }) + "\n```";
-    const trailing = model.getValueInRange(range).match(/(?:\r\n|\n)+$/)?.[0] ?? "";
-    const text = blockioEdit.diagram ? fence + trailing : "\n\n" + fence + "\n\n";
-    monacoEditor.pushUndoStop();
-    monacoEditor.executeEdits("blockio", [{ range, text }]);
-    monacoEditor.pushUndoStop();
+    state.diagrams = new Map(state.diagrams);
+    state.diagrams.set(DocMarkdown.diagramKey(name), { kind, name, ...payload });
+    if (!entry) {
+      const from = model.getPositionAt(start);
+      const to = model.getPositionAt(end);
+      const range = new monaco.Range(from.lineNumber, from.column, to.lineNumber, to.column);
+      const fence = DocMarkdown.diagramFence(kind, name);
+      const trailing = model.getValueInRange(range).match(/(?:\r\n|\n)+$/)?.[0] ?? "";
+      const text = reference ? fence + trailing : "\n\n" + fence + "\n\n";
+      monacoEditor.pushUndoStop();
+      monacoEditor.executeEdits("dockio-diagram", [{ range, text }]);
+      monacoEditor.pushUndoStop();
+    }
+    hydrateDiagrams(editorPreview);
+    hydrateDiagrams(documentView);
+    previewGeometryChanged();
+    setDirty(documentChanged());
     blockioDialog.close();
     monacoEditor.focus();
+    setStatus("Updated diagram: " + name);
+  }
+
+  function diagramMessage(event) {
+    const edit = diagramEdit;
+    if (!edit || !blockioDialog.open || event.source !== diagramFrame.contentWindow) return;
+    if (edit.kind === "block") {
+      const { data } = event;
+      if (event.origin !== location.origin || data?.type !== "blockio:apply"
+        || !Array.isArray(data.diagram?.components) || !Array.isArray(data.diagram.wires)
+        || typeof data.svg !== "string") return;
+      const name = resolvedDiagramName(edit);
+      if (name) saveDiagram(edit, { diagram: data.diagram, svg: data.svg }, name);
+      return;
+    }
+    if (event.origin !== DRAW_ORIGIN) return;
+    let data = event.data;
+    if (typeof data === "string") {
+      try { data = JSON.parse(data); } catch { return; }
+    }
+    const send = message => diagramFrame.contentWindow.postMessage(JSON.stringify(message), DRAW_ORIGIN);
+    if (data?.event === "init") {
+      clearTimeout(edit.timer);
+      diagramStatus.textContent = "";
+      send({ action: "load", xml: edit.entry?.xml ?? emptyDraw, title: diagramNameInput.value,
+        dark: document.documentElement.dataset.theme === "dark" });
+    } else if (data?.event === "save" && typeof data.xml === "string") {
+      const name = resolvedDiagramName(edit);
+      if (!name || edit.pending) return;
+      edit.pending = { name, xml: data.xml };
+      diagramStatus.textContent = "Saving preview?";
+      send({ action: "export", format: "svg", xml: data.xml, currentPage: true });
+      edit.timer = setTimeout(() => {
+        if (diagramEdit !== edit) return;
+        edit.pending = null;
+        diagramStatus.textContent = "Preview export timed out. Try saving again.";
+      }, 25000);
+    } else if (data?.event === "export" && edit.pending && data.format === "svg") {
+      clearTimeout(edit.timer);
+      const { name, xml } = edit.pending;
+      edit.pending = null;
+      if (typeof data.data === "string" && /^data:image\/svg\+xml(?:;charset=[\w-]+)?(?:;base64)?,/i.test(data.data)) {
+        saveDiagram(edit, { xml, image: data.data }, name);
+      } else {
+        diagramStatus.textContent = "Draw.io could not export this preview. Try saving again.";
+      }
+    } else if (data?.event === "exit" && !edit.pending && !data.modified) {
+      blockioDialog.close();
+    }
   }
 
   function wrapOrInsert(options) {
@@ -858,6 +1003,12 @@ endmodule
 
     const language = Object.assign({}, src.language, {
       tokenizer: Object.assign({}, src.language.tokenizer, {
+        root: [
+          [/^([ ]{0,3})(#)([ \t]+.*)$/, ["white", "markup.title", "markup.title"]],
+          [/^([ ]{0,3})(#{2,6})([ \t]+.*)$/, ["white", "markup.subtitle", "markup.subtitle"]],
+          [/^[ \t]*(?:[-+*]|\d+[.)])(?=[ \t])/, "markup.marker"],
+          ...(src.language.tokenizer.root || [])
+        ],
         linecontent: [
           [/\[\[[A-Za-z0-9_][A-Za-z0-9_$.\[\]:-]*?\]\](?!\])/, "variable.signal"],
           ...(src.language.tokenizer.linecontent || [])
@@ -871,64 +1022,46 @@ endmodule
     monaco.languages.setLanguageConfiguration("markdown", conf);
   }
 
-  function defineMonacoThemes() {
-    monaco.editor.defineTheme("portable-dark", {
-      base: "vs-dark",
+  function defineMonacoTheme() {
+    const root = document.documentElement;
+    const dark = root.dataset.theme !== "light";
+    const palette = getComputedStyle(root);
+    const color = (name, fallback) => palette.getPropertyValue(name).trim() || fallback;
+    const id = "portable-" + (root.dataset.palette || "dark");
+    monaco.editor.defineTheme(id, {
+      base: dark ? "vs-dark" : "vs",
       inherit: true,
       rules: [
-        { token: "variable.signal", foreground: "7dd3fc", fontStyle: "bold" }
+        { token: "variable.signal", foreground: color("--editor-signal", dark ? "#7dd3fc" : "#0369a1").slice(1), fontStyle: "bold" },
+        { token: "markup.title", foreground: color("--title", "#a5d8ff").slice(1), fontStyle: "bold" },
+        { token: "markup.subtitle", foreground: color("--subtitle", "#e6c58d").slice(1), fontStyle: "bold" },
+        { token: "markup.marker", foreground: color("--marker", "#87d9b4").slice(1), fontStyle: "bold" }
       ],
       colors: {
-        "editor.background": "#0d1620",
-        "editor.foreground": "#e8f1f8",
-        "editorLineNumber.foreground": "#6b8299",
-        "editorCursor.foreground": "#4cc2ff",
-        "editor.selectionBackground": "#1e3a55",
-        "editor.inactiveSelectionBackground": "#163049",
-        "editor.lineHighlightBackground": "#122233",
-        "editorIndentGuide.background": "#243749",
-        "editorGutter.background": "#0d1620"
+        "editor.background": color("--code", "#0d1620"),
+        "editor.foreground": color("--code-fg", "#e8f1f8"),
+        "editorLineNumber.foreground": color("--muted", "#91a4b7"),
+        "editorCursor.foreground": color("--accent-doc", "#4cc2ff"),
+        "editor.selectionBackground": color("--editor-selection", "#1e3a55"),
+        "editor.inactiveSelectionBackground": color("--editor-selection-inactive", "#163049"),
+        "editor.lineHighlightBackground": color("--editor-line-highlight", "#122233"),
+        "editorIndentGuide.background1": color("--line", "#33475a"),
+        "editorGutter.background": color("--code", "#0d1620"),
+        "focusBorder": color("--focus", "#4cc2ff")
       }
     });
-
-    monaco.editor.defineTheme("portable-light", {
-      base: "vs",
-      inherit: true,
-      rules: [
-        { token: "variable.signal", foreground: "0369a1", fontStyle: "bold" }
-      ],
-      colors: {
-        "editor.background": "#f4f8fb",
-        "editor.foreground": "#0f2740",
-        "editorLineNumber.foreground": "#7b92a8",
-        "editorCursor.foreground": "#0284c7",
-        "editor.selectionBackground": "#cfe8f7",
-        "editor.inactiveSelectionBackground": "#e2eef6",
-        "editor.lineHighlightBackground": "#eaf3f9",
-        "editorIndentGuide.background": "#d5e3ee",
-        "editorGutter.background": "#f4f8fb"
-      }
-    });
+    return id;
   }
 
   function applyMonacoTheme() {
-    if (!window.monaco || !monacoEditor) return;
-    const theme =
-      document.documentElement.dataset.theme === "light"
-        ? "portable-light"
-        : "portable-dark";
-    monaco.editor.setTheme(theme);
+    if (window.monaco && monacoEditor) monaco.editor.setTheme(defineMonacoTheme());
   }
 
   function createMonacoEditor() {
-    defineMonacoThemes();
     monacoEditor = monaco.editor.create(sourceEditorHost, {
       value: state.markdown || "",
       language: "markdown",
-      theme:
-        document.documentElement.dataset.theme === "light"
-          ? "portable-light"
-          : "portable-dark",
+      theme: defineMonacoTheme(),
       automaticLayout: true,
       minimap: { enabled: false },
       fontSize: 14,
@@ -941,7 +1074,13 @@ endmodule
       insertSpaces: true,
       padding: { top: 12, bottom: 12 },
       smoothScrolling: true,
-      cursorBlinking: "smooth",
+      cursorBlinking: "blink",
+      cursorSmoothCaretAnimation: "off",
+      roundedSelection: false,
+      hideCursorInOverviewRuler: true,
+      renderWhitespace: "none",
+      renderControlCharacters: false,
+      renderFinalNewline: "off",
       bracketPairColorization: { enabled: true },
       fixedOverflowWidgets: true,
       find: {
@@ -1014,15 +1153,17 @@ endmodule
   }
 
   function applyTheme(theme) {
-    const next = theme === "light" ? "light" : "dark";
-    document.documentElement.dataset.theme = next;
-    themeToggle.setAttribute("aria-pressed", String(next === "dark"));
-    const themeColor = next === "light" ? "#ffffff" : "#0b1118";
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = themeColor;
+    const root = document.documentElement;
+    const option = Array.from(themeSelect.options).find(item => item.value === (theme === "plum" ? "desert" : theme));
+    const palette = option?.value ?? "dark";
+    root.dataset.theme = option?.parentElement.label === "Light" ? "light" : "dark";
+    root.dataset.palette = palette;
+    themeSelect.value = palette;
+    const themeColor = getComputedStyle(root).getPropertyValue("--paper").trim();
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", themeColor);
     applyMonacoTheme();
     try {
-      localStorage.setItem(THEME_KEY, next);
+      localStorage.setItem(THEME_KEY, palette);
     } catch (_) {
       /* ignore */
     }
@@ -1094,10 +1235,7 @@ endmodule
       toggleEditViewMode();
     });
 
-    themeToggle.addEventListener("click", () => {
-      const current = document.documentElement.dataset.theme || "dark";
-      applyTheme(current === "dark" ? "light" : "dark");
-    });
+    themeSelect.addEventListener("change", () => applyTheme(themeSelect.value));
 
     sidebarToggle.addEventListener("click", () => {
       applySidebar(app.dataset.sidebar !== "collapsed");
@@ -1114,27 +1252,24 @@ endmodule
     document.querySelectorAll("[data-insert]").forEach((button) => {
       button.addEventListener("click", () => applyHelper(button.dataset.insert));
     });
-    document.getElementById("blockio-insert").addEventListener("click", () => openBlockDiagram());
-    blockioFrame.addEventListener("load", () => {
-      if (!blockioFrame.hasAttribute("src")) return;
-      blockioReady = true;
-      loadBlockDiagram();
+    document.getElementById("blockio-insert").addEventListener("click", () => openDiagram("block"));
+    document.getElementById("drawio-insert").addEventListener("click", () => openDiagram("draw"));
+    blockioDialog.addEventListener("close", () => {
+      clearTimeout(diagramEdit?.timer);
+      diagramEdit = null;
+      diagramFrame.removeAttribute("src");
     });
-    blockioDialog.addEventListener("close", () => { blockioEdit = null; });
-    window.addEventListener("message", applyBlockDiagram);
+    window.addEventListener("message", diagramMessage);
     editorPreview.addEventListener("click", event => {
       const button = event.target.closest(".blockio-edit");
       if (!button) return;
-      const figure = button.closest(".blockio-diagram");
+      const figure = button.closest("[data-diagram-kind]");
       const anchor = state.previewAnchors.find(item => item.element === figure);
       if (!anchor) return;
-      try {
-        const diagram = DocMarkdown.diagramAt(getEditorValue(), anchor.offset);
-        if (diagram) openBlockDiagram(diagram);
-        else setStatus("Wait for the diagram preview to refresh before editing.");
-      } catch (error) {
-        setStatus(error.message);
-      }
+      const reference = DocMarkdown.diagramAt(getEditorValue(), anchor.offset);
+      if (reference && reference.kind === figure.dataset.diagramKind
+        && reference.name === figure.dataset.diagramName) openDiagram(reference.kind, reference);
+      else setStatus("Wait for the diagram preview to refresh before editing.");
     });
 
     tableHelperButton.addEventListener("click", () => {
@@ -1217,6 +1352,7 @@ endmodule
     window.addEventListener("resize", layoutEditor);
 
     document.addEventListener("keydown", (event) => {
+      if (blockioDialog.open) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "e") {
         if (state.mode === "launch") return;
         event.preventDefault();
@@ -1224,7 +1360,7 @@ endmodule
       }
       if (event.key === "Escape" && state.mode === "edit" && tablePicker.hidden) {
         state.markdown = getEditorValue();
-        setDirty(state.markdown !== state.savedMarkdown);
+        setDirty(documentChanged());
         setMode("view");
       }
       if (event.key === "Escape") {

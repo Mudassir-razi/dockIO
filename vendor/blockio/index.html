@@ -4,26 +4,31 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>BlockIO — Diagram Editor</title>
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <script type="module" crossorigin src="./assets/index.js"></script>
     <link rel="stylesheet" crossorigin href="./assets/index.css">
   </head>
   <body>
     <div id="app">
       <div id="toolbar">
-        <span class="app-name">BlockIO</span>
+        <span class="app-name"><img src="./favicon.svg" width="20" height="20" alt="" />BlockIO</span>
         <button id="btn-new" class="tool-btn" title="New diagram">New</button>
         <button id="btn-import-json" class="tool-btn" title="Open diagram JSON">Open</button>
         <button id="btn-export-json" class="tool-btn" title="Save editable diagram JSON">Save</button>
         <input type="file" id="file-input" accept=".json,.circuit.json" style="display:none" />
         <div class="toolbar-sep"></div>
-        <button id="btn-undo" class="tool-btn" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
-        <button id="btn-redo" class="tool-btn" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
+        <button id="btn-undo" class="tool-btn toolbar-icon" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+        <button id="btn-redo" class="tool-btn toolbar-icon" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
         <button id="btn-copy" class="tool-btn" title="Copy selected block">Copy</button>
         <button id="btn-paste" class="tool-btn" title="Paste block">Paste</button>
         <div class="toolbar-sep"></div>
         <button id="btn-copy-svg" class="tool-btn">Copy SVG</button>
         <button id="btn-export-svg" class="tool-btn">Download SVG</button>
-        <button id="btn-theme" class="tool-btn" type="button" aria-pressed="false">Dark mode</button>
+        <button id="btn-theme" class="tool-btn toolbar-icon" type="button" aria-pressed="false" aria-label="Dark mode" title="Toggle dark mode">
+          <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M17 12.5A7 7 0 0 1 7.5 3a7.2 7.2 0 1 0 9.5 9.5Z"/>
+          </svg>
+        </button>
       </div>
       <div id="diagram-tabs" role="tablist" aria-label="Open diagrams"></div>
       <div id="main-area">

@@ -330,39 +330,116 @@
     return { diagram, svg: typeof payload.svg === "string" ? payload.svg : "" };
   }
 
-  function renderBlockDiagram(text) {
-    let image = "";
-    try {
-      const { svg } = parseBlockDiagram(text);
-      if (svg.startsWith("<svg") && svg.endsWith("</svg>")) {
-        const dark = svg.replace(/var\(--paper,#[\da-f]+\)/gi, "var(--paper,#0b1118)")
-          .replace(/var\(--ink,#[\da-f]+\)/gi, "var(--ink,#dbe7f3)")
-          .replace(/var\(--muted,#[\da-f]+\)/gi, "var(--muted,#91a4b7)");
-        const light = svg.replace(/var\(--paper,#[\da-f]+\)/gi, "var(--paper,#fff)")
-          .replace(/var\(--ink,#[\da-f]+\)/gi, "var(--ink,#17202a)")
-          .replace(/var\(--muted,#[\da-f]+\)/gi, "var(--muted,#5b6b7c)");
-        image = [light, dark].map((markup, index) => {
-          const theme = index ? "dark" : "light";
-          const src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(markup);
-          return `<img data-blockio-theme="${theme}" src="${escapeHtml(src)}" alt="Block diagram">`;
-        }).join("");
-      }
-    } catch (error) {
-      return `<p class="diagram-error">${escapeHtml(error.message)}</p>\n`;
+  const footerPattern = /(?:\r?\n){2}<!-- dockio-diagrams:v1\r?\n([^\r\n]*)\r?\n-->[ \t]*(?:\r?\n)?$/;
+
+  function diagramKey(name) {
+    return name.trim().normalize("NFKC").toLowerCase();
+  }
+
+  function diagramName(value) {
+    const name = value.trim().normalize("NFKC").replace(/[ \t]+/g, " ");
+    return name.length <= 100 && !/[\x00-\x1f\x7f\x60~]/.test(name) ? name : null;
+  }
+
+  function uniqueDiagramName(diagrams, name) {
+    let candidate = name;
+    for (let count = 2; diagrams.has(diagramKey(candidate)); count++) {
+      const suffix = " (" + count + ")";
+      candidate = name.slice(0, 100 - suffix.length) + suffix;
     }
-    return `<figure class="diagram blockio-diagram">${image || "<p>Open the diagram editor to generate a preview.</p>"}<button type="button" class="helper-button blockio-edit">Edit diagram</button></figure>\n`;
+    return candidate;
+  }
+
+  function markdownLength(source, length) {
+    let end = 0;
+    for (let i = 0; i < length && end < source.length; i++, end++) {
+      if (source[end] === "\r" && source[end + 1] === "\n") end++;
+    }
+    return end;
+  }
+
+  function readDocument(source) {
+    let markdown = source;
+    const diagrams = new Map();
+    const footer = footerPattern.exec(source);
+    if (footer) {
+      try {
+        const entries = JSON.parse(footer[1]);
+        if (!Array.isArray(entries) || entries.some(entry => !entry ||
+          !["block", "draw"].includes(entry.kind) || typeof entry.name !== "string" || !diagramName(entry.name))) {
+          throw new Error("Invalid diagram data");
+        }
+        for (const entry of entries) {
+          const name = uniqueDiagramName(diagrams, diagramName(entry.name));
+          diagrams.set(diagramKey(name), { ...entry, name });
+        }
+        markdown = source.slice(0, footer.index);
+      } catch {
+        return { markdown, diagrams };
+      }
+    }
+
+    // Migrate the original inline BlockIO format before creating the editor model.
+    if (!/blockio-diagram/i.test(markdown)) return { markdown, diagrams };
+    let offset = 0;
+    const replacements = [];
+    for (const token of marked.lexer(markdown)) {
+      const start = offset;
+      offset += markdownLength(markdown.slice(start), token.raw.length);
+      if (token.type !== "code" || token.lang?.trim().toLowerCase() !== "blockio-diagram") continue;
+      try {
+        const payload = parseBlockDiagram(token.text);
+        const name = uniqueDiagramName(diagrams, "Block diagram");
+        diagrams.set(diagramKey(name), { kind: "block", name, ...payload });
+        const trailing = /(?:\r?\n)+$/.exec(markdown.slice(start, offset))?.[0] ?? "";
+        replacements.push({ start, end: offset, text: diagramFence("block", name) + trailing });
+      } catch {
+        // Preserve malformed legacy source so the author can recover it.
+      }
+    }
+    for (const { start, end, text } of replacements.reverse()) markdown = markdown.slice(0, start) + text + markdown.slice(end);
+    return { markdown, diagrams };
+  }
+
+  function writeDocument(markdown, diagrams) {
+    if (!diagrams.size) return markdown;
+    const payload = JSON.stringify([...diagrams.values()]).replace(/--/g, "\\u002d\\u002d");
+    return markdown + "\n\n<!-- dockio-diagrams:v1\n" + payload + "\n-->\n";
+  }
+
+  function diagramFence(kind, name) {
+    return "\x60\x60\x60" + kind + "\n" + name + "\n\x60\x60\x60";
+  }
+
+  function diagramFigure(kind, name) {
+    return '<figure class="diagram blockio-diagram" data-diagram-kind="' + kind
+      + '" data-diagram-name="' + escapeHtml(name) + '"><div class="diagram-image"></div>'
+      + '<figcaption></figcaption><button type="button" class="helper-button blockio-edit">Edit diagram</button></figure>\n';
+  }
+
+  function diagramImage(entry) {
+    if (entry?.kind === "draw" && /^data:image\/svg\+xml(?:;charset=[\w-]+)?(?:;base64)?,/i.test(entry.image ?? "")) {
+      return '<img src="' + escapeHtml(entry.image) + '" alt="' + escapeHtml(entry.name) + '">';
+    }
+    const svg = entry?.svg;
+    if (typeof svg !== "string" || !svg.trimStart().startsWith("<svg")) return "";
+    return ["light", "dark"].map(theme => {
+      const colors = theme === "dark" ? ["#0b1118", "#dbe7f3", "#91a4b7"] : ["#fff", "#17202a", "#5b6b7c"];
+      const markup = svg.replace(/var\(--(paper|ink|muted),#[\da-f]+\)/gi,
+        (_, token) => "var(--" + token + "," + colors[["paper", "ink", "muted"].indexOf(token)] + ")");
+      const src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(markup);
+      return '<img data-blockio-theme="' + theme + '" src="' + escapeHtml(src) + '" alt="' + escapeHtml(entry.name) + '">';
+    }).join("");
   }
 
   function diagramAt(source, offset) {
     const tail = source.slice(offset);
-    if (!/^ {0,3}(?:`{3,}|~{3,})[ \t]*blockio-diagram(?:[ \t]*\r?\n)/i.test(tail)) return null;
+    if (!/^ {0,3}(?:\x60{3,}|~{3,})[ \t]*(?:block|draw)[ \t]*\r?\n/i.test(tail)) return null;
     const token = marked.lexer(tail)[0];
-    if (token?.type !== "code") return null;
-    let end = 0;
-    for (let i = 0; i < token.raw.length; i++, end++) {
-      if (tail[end] === "\r" && tail[end + 1] === "\n") end++;
-    }
-    return { ...parseBlockDiagram(token.text), start: offset, end: offset + end };
+    const kind = token?.lang?.trim().toLowerCase();
+    const name = diagramName(token?.text ?? "");
+    if (token?.type !== "code" || !["block", "draw"].includes(kind) || name === null) return null;
+    return { kind, name, start: offset, end: offset + markdownLength(tail, token.raw.length) };
   }
 
   function configureMarked() {
@@ -385,7 +462,11 @@
       if (String(lang).trim().split(/\s+/, 1)[0].toLowerCase() === "wave") {
         return renderWaveFence(text);
       }
-      if (String(lang).trim().toLowerCase() === "blockio-diagram") return renderBlockDiagram(text);
+      const kind = String(lang).trim().toLowerCase();
+      if (kind === "block" || kind === "draw") {
+        const name = diagramName(text);
+        if (name !== null) return diagramFigure(kind, name);
+      }
       if (isTreeFence(lang) || fenceKind(lang) === "tree") {
         const tree = renderUnicodeTree(text);
         return `<pre class="file-tree"><code class="language-tree">${tree}</code></pre>\n`;
@@ -406,7 +487,7 @@
 
     marked.setOptions({
       gfm: true,
-      breaks: false,
+      breaks: true,
       renderer
     });
     marked.use({
@@ -456,7 +537,7 @@
     const tokens = [];
     for (const token of marked.lexer(source)) {
       if (token.type !== "space" && token.type !== "def" && line < lineStarts.length) {
-        const marker = "<!--docio-source:" + lineStarts[line] + "-->";
+        const marker = '<span hidden data-docio-source="' + lineStarts[line] + '"></span>';
         tokens.push({ type: "html", raw: marker, text: marker, block: true });
       }
       tokens.push(token);
@@ -466,5 +547,5 @@
   }
 
   configureMarked();
-  globalThis.DocMarkdown = { render, diagramAt };
+  globalThis.DocMarkdown = { render, diagramAt, diagramFence, diagramImage, diagramKey, diagramName, uniqueDiagramName, readDocument, writeDocument };
 })();

@@ -7,19 +7,33 @@ Run `npm start` from this directory and open `http://127.0.0.1:8000/`. To use an
 
 Run `npm test` for the integration tests. The tests use a sibling `waveReact` checkout with its npm dependencies installed.
 
-## Block diagrams
+## Diagrams
 
-In edit mode, choose **Block diagram**, draw in BlockIO, and choose **Apply to document**. Use **Edit diagram** in the preview to reopen it. The `blockio-diagram` fence stores both the editable drawing and its SVG preview, so the document carries everything it needs to display the diagram in either theme.
+In edit mode, choose **Block** for BlockIO or **Draw** for Draw.io. Name the diagram, then choose **Apply to document** or **Save and Exit** in its editor. The source contains only a named reference. Use **Edit diagram** in the preview to reopen it. A name can appear in multiple references, and those previews all update when the diagram changes. Names match without regard to case. New diagrams with duplicate names receive a numeric suffix.
+
+~~~markdown
+```block
+Memory interface
+```
+
+```draw
+Data path
+```
+~~~
+
+Save the Markdown to keep the editable diagrams and previews in an HTML comment at the end of the same file. Other Markdown viewers can display the prose and fenced diagram names while hiding the stored data. DockIO displays saved previews offline. Opening the Draw.io editor requires a connection to `embed.diagrams.net`, which receives the editable XML for the drawing you open.
 
 Run `npm run build:blockio` to refresh the bundled editor after changing the sibling `blockIO` checkout.
 
 The first edit after a pause starts a preview render immediately. During continuous editing, the preview samples the latest text every 250 ms and renders it in a background worker. The editor and preview follow the same Markdown section when either pane scrolls. Titles and waveform diagrams follow the selected theme.
 
+A source line break starts a new rendered line. A blank line starts a new paragraph. The source editor’s automatic wrapping leaves the rendered text unchanged. Use the theme picker in the left toolbar to change the document, code editor, and signal highlights.
+
 Give the [portable writing skill](skills/write-dockio-docs/SKILL.md) to any LLM to author a dockIO Markdown document with text, RTL, and timing waveforms.
 
 ## Timing waveforms
 
-Use the **Wave** toolbar button or paste the signal list from WaveReact’s signal editor into a wave fence. It accepts unquoted keys, comments, and trailing commas.
+Use the **Wave** toolbar button or paste the complete fence from WaveReact’s **Copy waveform code for dockIO** button. A wave fence accepts a signal list followed by an optional annotation list. It accepts unquoted keys, comments, and trailing commas.
 
 ~~~~markdown
 ~~~wave
@@ -63,6 +77,8 @@ Write the signal list first. To add annotations, follow it with a comma and a se
 ~~~~
 
 `start` and `end` are cycle positions and accept fractions. `head` is the height of the horizontal line in pixels from the top of the waveform canvas. `foot` is where its two vertical lines end. An underscore in `text` starts a subscript. Edit these values in the Markdown source to reposition the static annotation.
+
+The same list accepts curved annotations and break marks copied from WaveReact. The padding around the diagram leaves all annotation coordinates relative to the waveform canvas.
 
 Waveforms and annotations appear in the reader and live preview and are available offline with the app shell. Syntax errors appear at the corresponding fence.
 

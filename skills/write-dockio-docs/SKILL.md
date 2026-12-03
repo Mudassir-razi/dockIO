@@ -18,7 +18,7 @@ A `wave` fence contains a JSON5 signal list. Quote names and wave strings. Neste
 | Syntax | Meaning |
 |---|---|
 | `1`, `0`, `z` | High, low, and high impedance |
-| `p`, `n` | Positive- and negative-edge clock cycles |
+| `p`, `n` | High-first and low-first clock cycles, respectively |
 | `h`, `l` | High and low edge forms |
 | `P`, `N`, `H`, `L` | The corresponding lowercase shape with a small arrow on its edge |
 | `.` | Continues the previous state. After `p` or `n` it repeats the clock cycle. A dot draws without an arrow. |
