@@ -82,6 +82,9 @@ endmodule
   const fileInput = document.getElementById("markdown-file-input");
   const tableHelperButton = document.getElementById("table-helper-button");
   const tablePicker = document.getElementById("table-picker");
+  const figureManager = document.getElementById("figure-manager");
+  const figuresToggle = document.getElementById("figures-toggle");
+  const figurePicker = document.getElementById("figure-picker");
   const tableGrid = document.getElementById("table-grid");
   const tableSizeLabel = document.getElementById("table-size-label");
   const launchNew = document.getElementById("launch-new");
@@ -287,7 +290,7 @@ endmodule
     state.renderRequest = request;
     if (typeof Worker === "function" && renderWorker === undefined) {
       try {
-        renderWorker = new Worker("./preview-worker.js?v=35");
+        renderWorker = new Worker("./preview-worker.js?v=36");
         renderWorker.onmessage = ({ data }) => {
           workerBusy = false;
           finishRender(data);
@@ -524,6 +527,7 @@ endmodule
     viewShell.hidden = !isView;
     tablePicker.hidden = true;
     tableHelperButton.setAttribute("aria-expanded", "false");
+    closeFigurePicker();
     updateModeToggle();
 
     if (isEdit) {
@@ -722,6 +726,74 @@ endmodule
   const diagramImages = new WeakMap();
   const emptyDraw = '<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel>';
 
+  function closeFigurePicker() {
+    figurePicker.hidden = true;
+    figuresToggle.setAttribute("aria-expanded", "false");
+  }
+
+  function deleteUnusedFigure(key, entry) {
+    if (state.diagrams.get(key) !== entry) return;
+    if (DocMarkdown.diagramReferences(getEditorValue())[entry.kind].has(key)) {
+      paintFigurePicker();
+      setStatus("Remove the Markdown references before deleting this figure.");
+      figuresToggle.focus();
+      return;
+    }
+    if (!window.confirm(`Delete the unused figure “${entry.name}”?`)) return;
+    state.diagrams = new Map(state.diagrams);
+    state.diagrams.delete(key);
+    hydrateDiagrams(editorPreview);
+    hydrateDiagrams(documentView);
+    previewGeometryChanged();
+    setDirty(documentChanged());
+    paintFigurePicker();
+    figuresToggle.focus();
+    setStatus("Deleted figure: " + entry.name);
+  }
+
+  function paintFigurePicker() {
+    figurePicker.replaceChildren();
+    if (!state.diagrams.size) {
+      figurePicker.textContent = "No saved figures.";
+      return;
+    }
+    const references = DocMarkdown.diagramReferences(getEditorValue());
+    const list = document.createElement("ul");
+    list.setAttribute("aria-label", "Saved figures");
+    for (const [key, entry] of state.diagrams) {
+      const used = references[entry.kind].has(key);
+      const row = document.createElement("li");
+      const info = document.createElement("div");
+      const name = document.createElement("strong");
+      name.textContent = entry.name;
+      const detail = document.createElement("small");
+      detail.textContent = (entry.kind === "draw" ? "Draw.io" : "BlockIO") + (used ? " · In use" : " · Unused");
+      info.append(name, detail);
+      const edit = document.createElement("button");
+      edit.className = "helper-button";
+      edit.type = "button";
+      edit.textContent = "Edit";
+      edit.setAttribute("aria-label", "Edit figure " + entry.name);
+      edit.addEventListener("click", () => {
+        closeFigurePicker();
+        figuresToggle.focus();
+        openDiagram(entry.kind, { name: entry.name });
+      });
+      row.append(info, edit);
+      if (!used) {
+        const remove = document.createElement("button");
+        remove.className = "helper-button";
+        remove.type = "button";
+        remove.textContent = "Delete";
+        remove.setAttribute("aria-label", "Delete figure " + entry.name);
+        remove.addEventListener("click", () => deleteUnusedFigure(key, entry));
+        row.append(remove);
+      }
+      list.append(row);
+    }
+    figurePicker.append(list);
+  }
+
   function hydrateDiagrams(root) {
     for (const figure of root.querySelectorAll("[data-diagram-kind][data-diagram-name]")) {
       const { diagramKind: kind, diagramName: name } = figure.dataset;
@@ -761,6 +833,7 @@ endmodule
     const match = state.diagrams.get(DocMarkdown.diagramKey(reference?.name ?? ""));
     const entry = match?.kind === kind ? match : null;
     const name = entry?.name || reference?.name || (kind === "draw" ? "Draw diagram" : "Block diagram");
+    clearTimeout(diagramEdit?.timer);
     diagramEdit = {
       kind, entry, model, reference, version: model.getVersionId(),
       start: reference?.start ?? model.getOffsetAt(selection.getStartPosition()),
@@ -1254,7 +1327,25 @@ endmodule
     });
     document.getElementById("blockio-insert").addEventListener("click", () => openDiagram("block"));
     document.getElementById("drawio-insert").addEventListener("click", () => openDiagram("draw"));
+    figuresToggle.addEventListener("click", () => {
+      if (!figurePicker.hidden) {
+        closeFigurePicker();
+        return;
+      }
+      tablePicker.hidden = true;
+      tableHelperButton.setAttribute("aria-expanded", "false");
+      paintFigurePicker();
+      figurePicker.hidden = false;
+      figuresToggle.setAttribute("aria-expanded", "true");
+    });
+    document.addEventListener("pointerdown", (event) => {
+      if (!figurePicker.hidden && !figureManager.contains(event.target)) closeFigurePicker();
+    });
+    figureManager.addEventListener("focusout", (event) => {
+      if (event.relatedTarget && !figureManager.contains(event.relatedTarget)) closeFigurePicker();
+    });
     blockioDialog.addEventListener("close", () => {
+      if (blockioDialog.open) return;
       clearTimeout(diagramEdit?.timer);
       diagramEdit = null;
       diagramFrame.removeAttribute("src");
@@ -1273,6 +1364,7 @@ endmodule
     });
 
     tableHelperButton.addEventListener("click", () => {
+      closeFigurePicker();
       const open = tablePicker.hidden;
       tablePicker.hidden = !open;
       tableHelperButton.setAttribute("aria-expanded", open ? "true" : "false");
@@ -1353,6 +1445,12 @@ endmodule
 
     document.addEventListener("keydown", (event) => {
       if (blockioDialog.open) return;
+      if (event.key === "Escape" && !figurePicker.hidden) {
+        event.preventDefault();
+        closeFigurePicker();
+        figuresToggle.focus();
+        return;
+      }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "e") {
         if (state.mode === "launch") return;
         event.preventDefault();

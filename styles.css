@@ -499,11 +499,13 @@ textarea {
   font-weight: 600;
 }
 
-.table-helper {
+.table-helper,
+.figure-manager {
   position: relative;
 }
 
-.table-picker {
+.table-picker,
+.figure-picker {
   position: absolute;
   top: calc(100% + 8px);
   left: 0;
@@ -514,6 +516,22 @@ textarea {
   background: var(--surface);
   box-shadow: var(--shadow);
 }
+
+.figure-picker {
+  right: 0;
+  left: auto;
+  width: min(320px, calc(100vw - 32px));
+  max-height: min(360px, 55vh);
+  overflow: auto;
+  font-size: 13px;
+}
+
+.figure-picker ul { list-style: none; padding: 0; margin: 0; }
+.figure-picker li { display: flex; align-items: center; gap: 6px; padding: 6px 0; }
+.figure-picker li + li { border-top: 1px solid var(--line); }
+.figure-picker li > div { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.figure-picker small { display: block; color: var(--muted); }
+.figure-manager .helper-button { min-height: 28px; }
 
 .table-grid {
   display: grid;

@@ -23,6 +23,8 @@ Data path
 
 Save the Markdown to keep the editable diagrams and previews in an HTML comment at the end of the same file. Other Markdown viewers can display the prose and fenced diagram names while hiding the stored data. DockIO displays saved previews offline. Opening the Draw.io editor requires a connection to `embed.diagrams.net`, which receives the editable XML for the drawing you open.
 
+In edit mode, open **Figures** next to **Preview** to see all saved BlockIO and Draw.io diagrams, including unused ones. Choose **Edit** to reopen a figure. Remove all of a figure's Markdown references to make **Delete** available. Save the document to persist the deletion.
+
 Run `npm run build:blockio` to refresh the bundled editor after changing the sibling `blockIO` checkout.
 
 The first edit after a pause starts a preview render immediately. During continuous editing, the preview samples the latest text every 250 ms and renders it in a background worker. The editor and preview follow the same Markdown section when either pane scrolls. Titles and waveform diagrams follow the selected theme.

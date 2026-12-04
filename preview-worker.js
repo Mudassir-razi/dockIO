@@ -1,7 +1,7 @@
 importScripts(
   "./vendor/marked.umd.js",
   "./vendor/wavereact.js?v=35",
-  "./markdown-renderer.js?v=35"
+  "./markdown-renderer.js?v=36"
 );
 
 self.onmessage = ({ data: { id, source, preview } }) => {

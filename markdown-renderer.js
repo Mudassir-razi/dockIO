@@ -442,6 +442,18 @@
     return { kind, name, start: offset, end: offset + markdownLength(tail, token.raw.length) };
   }
 
+  function diagramReferences(source) {
+    const references = { block: new Set(), draw: new Set() };
+    marked.walkTokens(marked.lexer(source), token => {
+      if (token.type !== "code") return;
+      const kind = token.lang?.trim().toLowerCase();
+      if (kind !== "block" && kind !== "draw") return;
+      const name = diagramName(token.text);
+      if (name) references[kind].add(diagramKey(name));
+    });
+    return references;
+  }
+
   function configureMarked() {
     if (typeof marked === "undefined") {
       throw new Error("marked.js failed to load");
@@ -547,5 +559,5 @@
   }
 
   configureMarked();
-  globalThis.DocMarkdown = { render, diagramAt, diagramFence, diagramImage, diagramKey, diagramName, uniqueDiagramName, readDocument, writeDocument };
+  globalThis.DocMarkdown = { render, diagramAt, diagramReferences, diagramFence, diagramImage, diagramKey, diagramName, uniqueDiagramName, readDocument, writeDocument };
 })();

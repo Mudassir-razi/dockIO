@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=34">
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=34">
   <link rel="icon" type="image/svg+xml" sizes="any" href="./icons/favicon.svg">
-  <link rel="stylesheet" href="./styles.css?v=33">
+  <link rel="stylesheet" href="./styles.css?v=36">
   <title>Portable Documentation</title>
 </head>
 <body>
@@ -156,7 +156,13 @@
             ></div>
           </div>
           <div class="editor-column">
-            <div class="editor-column-title">Preview</div>
+            <div class="editor-column-heading">
+              <div class="editor-column-title">Preview</div>
+              <div id="figure-manager" class="figure-manager">
+                <button id="figures-toggle" class="helper-button" type="button" aria-expanded="false" aria-controls="figure-picker">Figures</button>
+                <div id="figure-picker" class="figure-picker" hidden></div>
+              </div>
+            </div>
             <article id="editor-preview" class="editor-preview markdown-body"></article>
           </div>
         </div>
@@ -179,8 +185,8 @@
   <script src="./vendor/marked.umd.js"></script>
   <script src="./vendor/dompurify.min.js"></script>
   <script src="./vendor/wavereact.js?v=35"></script>
-  <script src="./markdown-renderer.js?v=35"></script>
+  <script src="./markdown-renderer.js?v=36"></script>
   <script src="./vendor/monaco/vs/loader.js"></script>
-  <script src="./app.js?v=35"></script>
+  <script src="./app.js?v=36"></script>
 </body>
 </html>

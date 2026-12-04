@@ -1,14 +1,14 @@
 /* Portable Documentation offline cache */
-const CACHE_NAME = "portable-docs-v35";
+const CACHE_NAME = "portable-docs-v36";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./styles.css",
-  "./styles.css?v=33",
+  "./styles.css?v=36",
   "./app.js",
-  "./app.js?v=35",
-  "./markdown-renderer.js?v=35",
-  "./preview-worker.js?v=35",
+  "./app.js?v=36",
+  "./markdown-renderer.js?v=36",
+  "./preview-worker.js?v=36",
   "./manifest.webmanifest?v=34",
   "./vendor/marked.umd.js",
   "./vendor/dompurify.min.js",
