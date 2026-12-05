@@ -25,6 +25,18 @@ Save the Markdown to keep the editable diagrams and previews in an HTML comment 
 
 In edit mode, open **Figures** next to **Preview** to see all saved BlockIO and Draw.io diagrams, including unused ones. Choose **Edit** to reopen a figure. Remove all of a figure's Markdown references to make **Delete** available. Save the document to persist the deletion.
 
+## Local images
+
+In edit mode, choose **Picture** next to **Preview** or enter a `pic` fence with one filename or path.
+
+~~~markdown
+```pic
+images/timing snapshot.png
+```
+~~~
+
+A filename such as `timing.png` looks in the Markdown file's folder. Use a relative path such as `images/timing.png` for a subfolder. Choose **Choose Markdown folder** in the preview and select the folder containing the Markdown file when the browser asks for access. Keep the image files alongside the document when sharing it.
+
 Run `npm run build:blockio` to refresh the bundled editor after changing the sibling `blockIO` checkout.
 
 The first edit after a pause starts a preview render immediately. During continuous editing, the preview samples the latest text every 250 ms and renders it in a background worker. The editor and preview follow the same Markdown section when either pane scrolls. Titles and waveform diagrams follow the selected theme.

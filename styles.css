@@ -531,7 +531,21 @@ textarea {
 .figure-picker li + li { border-top: 1px solid var(--line); }
 .figure-picker li > div { min-width: 0; flex: 1; overflow-wrap: anywhere; }
 .figure-picker small { display: block; color: var(--muted); }
-.figure-manager .helper-button { min-height: 28px; }
+.figure-manager .helper-button,
+#picture-insert { min-height: 28px; }
+
+.picture {
+  margin: 1em 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.picture img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin-inline: auto;
+}
 
 .table-grid {
   display: grid;

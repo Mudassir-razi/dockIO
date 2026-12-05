@@ -8,7 +8,7 @@ const context = vm.createContext({});
 for (const file of ["vendor/marked.umd.js", "markdown-renderer.js"]) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, "..", file), "utf8"), context);
 }
-const { diagramReferences } = context.DocMarkdown;
+const { diagramReferences, picturePath, render } = context.DocMarkdown;
 
 test("figure references include nested fences and normalize names by figure type", () => {
   const source = [
@@ -33,4 +33,21 @@ test("figure references ignore Markdown examples, comments, and invalid names", 
   const references = diagramReferences(source);
   assert.equal(references.block.size, 0);
   assert.equal(references.draw.size, 0);
+});
+
+test("picture fences preserve spaces and normalize local folder separators", () => {
+  assert.equal(picturePath("Diagram 1.png"), "Diagram 1.png");
+  assert.equal(picturePath(".\\images\\Timing Diagram.png"), "images/Timing Diagram.png");
+  const source = '~~~pic\nimages/trace "&".png\n~~~';
+  for (const preview of [false, true]) {
+    assert.match(render(source, preview), /<figure class="picture" data-picture-path="images\/trace &quot;&amp;&quot;\.png"><\/figure>/);
+  }
+});
+
+test("picture fences require a single path inside the Markdown folder", () => {
+  for (const path of ["", "images/", "../trace.png", "images\\..\\trace.png", "/trace.png",
+    "C:\\trace.png", "https://example.com/trace.png", "a.png\nb.png"]) {
+    assert.equal(picturePath(path), null, path);
+  }
+  assert.match(render("~~~pic\n../trace.png\n~~~", true), /Enter one image path relative to the Markdown folder/);
 });

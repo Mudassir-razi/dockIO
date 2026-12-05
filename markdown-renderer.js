@@ -454,6 +454,13 @@
     return references;
   }
 
+  function picturePath(text) {
+    const path = text.trim().replace(/\\/g, "/");
+    if (!path || /[\x00-\x1f\x7f]/.test(path) || /^(?:\/|[a-z][\w+.-]*:)/i.test(path)) return null;
+    const parts = path.split("/").filter(part => part && part !== ".");
+    return parts.length && !parts.includes("..") && !path.endsWith("/") ? parts.join("/") : null;
+  }
+
   function configureMarked() {
     if (typeof marked === "undefined") {
       throw new Error("marked.js failed to load");
@@ -475,6 +482,12 @@
         return renderWaveFence(text);
       }
       const kind = String(lang).trim().toLowerCase();
+      if (kind === "pic") {
+        const path = picturePath(text);
+        return path
+          ? '<figure class="picture" data-picture-path="' + escapeHtml(path) + '"></figure>\n'
+          : '<div class="diagram-error">Enter one image path relative to the Markdown folder.</div>\n';
+      }
       if (kind === "block" || kind === "draw") {
         const name = diagramName(text);
         if (name !== null) return diagramFigure(kind, name);
@@ -559,5 +572,5 @@
   }
 
   configureMarked();
-  globalThis.DocMarkdown = { render, diagramAt, diagramReferences, diagramFence, diagramImage, diagramKey, diagramName, uniqueDiagramName, readDocument, writeDocument };
+  globalThis.DocMarkdown = { render, diagramAt, diagramReferences, diagramFence, diagramImage, diagramKey, diagramName, uniqueDiagramName, picturePath, readDocument, writeDocument };
 })();

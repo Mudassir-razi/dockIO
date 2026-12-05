@@ -9,7 +9,8 @@ Give this file and the RTL, interface specification, or design notes to any LLM.
 
 - Write ordinary Markdown with a title, descriptive section headings, and GFM tables. Use `[[signal_name]]` for a signal in prose or a table, and `[[data[7:0]]]` for a bus slice. Use a fenced `systemverilog` or `verilog` block for RTL.
 - Use `wave` fences for timing and inline SVG for architecture diagrams when a figure helps explain the design. Keep prose, port names, bus widths, timing, and state transitions consistent with the supplied sources. Mark assumptions and timing that the sources leave unspecified.
-- Return the Markdown document directly. When the chat interface needs a copyable code block, wrap the entire answer in four backticks and use three for its inner fences. No scripts, image files, or external diagram tools are needed.
+- For an existing local image supplied with the document, put its filename or a path relative to the Markdown file's folder on a single line in a `pic` fence. For example, use `images/timing.png`.
+- Return the Markdown document directly. When the chat interface needs a copyable code block, wrap the entire answer in four backticks and use three for its inner fences.
 
 ## WaveReact timing syntax
 

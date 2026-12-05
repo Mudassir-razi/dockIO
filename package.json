@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node tools/serve.cjs",
     "build:blockio": "node tools/build-blockio.cjs",
-    "test": "node --test tools/figure-references.test.cjs && node ../waveReact/tools/test-docio.cjs ."
+    "test": "node --test tools/markdown-assets.test.cjs && node ../waveReact/tools/test-docio.cjs ."
   },
   "keywords": [],
   "author": "",

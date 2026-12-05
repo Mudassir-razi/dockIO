@@ -80,6 +80,7 @@ endmodule
   const sidebarBrand = document.getElementById("sidebar-brand");
   const docStatus = document.getElementById("doc-status");
   const fileInput = document.getElementById("markdown-file-input");
+  const pictureFolderInput = document.getElementById("picture-folder-input");
   const tableHelperButton = document.getElementById("table-helper-button");
   const tablePicker = document.getElementById("table-picker");
   const figureManager = document.getElementById("figure-manager");
@@ -122,6 +123,8 @@ endmodule
   let monacoEditor = null;
   let renderWorker;
   let workerBusy = false;
+  let pictures = { documentText: null, readFile: null, images: new Map() };
+  let pendingPictureFolder;
 
 
   function slugify(text, used) {
@@ -239,6 +242,7 @@ endmodule
     state.markdown = markdown;
     state.diagrams = diagrams;
     state.rendered = {};
+    resetPictures(text);
   }
 
   function getEditorValue() {
@@ -290,7 +294,7 @@ endmodule
     state.renderRequest = request;
     if (typeof Worker === "function" && renderWorker === undefined) {
       try {
-        renderWorker = new Worker("./preview-worker.js?v=36");
+        renderWorker = new Worker("./preview-worker.js?v=37");
         renderWorker.onmessage = ({ data }) => {
           workerBusy = false;
           finishRender(data);
@@ -356,6 +360,7 @@ endmodule
       FORBID_TAGS: ["style", "form"],
     }));
     hydrateDiagrams(root);
+    hydratePictures(root);
     assignHeadingIds(root, request.preview ? "preview-" : "");
     updateIdentity(root);
     rebuildToc(root);
@@ -571,6 +576,7 @@ endmodule
   function startNewDocument() {
     if (!confirmDiscardIfNeeded()) return;
     loadDocumentText(blankDocumentTemplate);
+    pictures.documentText = null;
     state.fileName = "untitled.md";
     state.fileHandle = null;
     syncSavedBaseline();
@@ -689,6 +695,9 @@ endmodule
         await writable.close();
         state.fileHandle = handle;
         state.fileName = handle.name || state.fileName;
+        resetPictures(content);
+        hydratePictures(editorPreview);
+        hydratePictures(documentView);
         markSaved();
         setStatus(`Saved ${state.fileName}`);
         return;
@@ -725,6 +734,120 @@ endmodule
 
   const diagramImages = new WeakMap();
   const emptyDraw = '<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel>';
+
+  function resetPictures(documentText) {
+    for (const image of pictures.images.values()) {
+      image.then(url => URL.revokeObjectURL(url), () => {});
+    }
+    pictures = { documentText, readFile: null, images: new Map() };
+    pendingPictureFolder = null;
+  }
+
+  function setPictureFolder(context, readFile) {
+    if (pictures !== context) return;
+    context.readFile = readFile;
+    hydratePictures(editorPreview);
+    hydratePictures(documentView);
+  }
+
+  async function choosePictureFolder(message) {
+    const context = pictures;
+    const { fileHandle, fileName } = state;
+    if (!window.showDirectoryPicker) {
+      pendingPictureFolder = { context, fileName, message };
+      pictureFolderInput.value = "";
+      pictureFolderInput.click();
+      return;
+    }
+    try {
+      const folder = await window.showDirectoryPicker(fileHandle ? { startIn: fileHandle } : {});
+      const candidate = await folder.getFileHandle(fileName);
+      const matches = fileHandle?.isSameEntry
+        ? await fileHandle.isSameEntry(candidate)
+        : await (await candidate.getFile()).text() === context.documentText;
+      if (!matches) throw new Error("Wrong folder");
+      setPictureFolder(context, async path => {
+        const parts = path.split("/");
+        const name = parts.pop();
+        let directory = folder;
+        for (const part of parts) directory = await directory.getDirectoryHandle(part);
+        return (await directory.getFileHandle(name)).getFile();
+      });
+    } catch (error) {
+      if (pictures === context && error.name !== "AbortError") {
+        message.textContent = "Choose the folder that contains " + fileName + ".";
+      }
+    }
+  }
+
+  pictureFolderInput.addEventListener("change", async () => {
+    if (!pendingPictureFolder) return;
+    const { context, fileName, message } = pendingPictureFolder;
+    pendingPictureFolder = null;
+    const files = new Map(Array.from(pictureFolderInput.files, file => [
+      file.webkitRelativePath.slice(file.webkitRelativePath.indexOf("/") + 1), file
+    ]));
+    pictureFolderInput.value = "";
+    try {
+      if (await files.get(fileName)?.text() !== context.documentText) throw new Error("Wrong folder");
+      setPictureFolder(context, path => files.get(path));
+    } catch {
+      if (pictures === context) message.textContent = "Choose the folder that contains " + fileName + ".";
+    }
+  });
+
+  function pictureUrl(context, path) {
+    if (!context.images.has(path)) {
+      const image = Promise.resolve().then(() => context.readFile(path)).then(file => {
+        if (!file) throw new Error("Missing image");
+        return URL.createObjectURL(file);
+      });
+      context.images.set(path, image);
+      image.catch(() => context.images.delete(path));
+    }
+    return context.images.get(path);
+  }
+
+  function hydratePictures(root) {
+    const context = pictures;
+    for (const figure of root.querySelectorAll("figure.picture[data-picture-path]")) {
+      const path = DocMarkdown.picturePath(figure.dataset.picturePath);
+      if (!path) continue;
+      const message = document.createElement("span");
+      message.setAttribute("role", "status");
+      figure.replaceChildren(message);
+      if (!context.readFile) {
+        if (context.documentText === null) {
+          message.textContent = "Save and open this Markdown file to load " + path + ".";
+          continue;
+        }
+        message.textContent = path;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "helper-button";
+        button.textContent = "Choose Markdown folder";
+        button.addEventListener("click", () => choosePictureFolder(message));
+        figure.append(" ", button);
+        continue;
+      }
+      message.textContent = "Loading " + path + "…";
+      const current = () => pictures === context && figure.isConnected && figure.firstChild === message;
+      const unavailable = () => { if (current()) message.textContent = "Could not display " + path + "."; };
+      pictureUrl(context, path).then(url => {
+        if (!current()) return;
+        const img = document.createElement("img");
+        img.alt = path.split("/").at(-1);
+        img.addEventListener("load", () => {
+          if (current()) {
+            figure.replaceChildren(img);
+            if (root === editorPreview) previewGeometryChanged();
+          }
+        }, { once: true });
+        img.addEventListener("error", unavailable, { once: true });
+        img.src = url;
+      }, unavailable);
+    }
+  }
 
   function closeFigurePicker() {
     figurePicker.hidden = true;
@@ -1327,6 +1450,7 @@ endmodule
     });
     document.getElementById("blockio-insert").addEventListener("click", () => openDiagram("block"));
     document.getElementById("drawio-insert").addEventListener("click", () => openDiagram("draw"));
+    document.getElementById("picture-insert").addEventListener("click", () => insertAtCursor("\n\n```pic\nimage.png\n```\n\n"));
     figuresToggle.addEventListener("click", () => {
       if (!figurePicker.hidden) {
         closeFigurePicker();
