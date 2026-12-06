@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=34">
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=34">
   <link rel="icon" type="image/svg+xml" sizes="any" href="./icons/favicon.svg">
-  <link rel="stylesheet" href="./styles.css?v=37">
+  <link rel="stylesheet" href="./styles.css?v=38">
   <title>Portable Documentation</title>
 </head>
 <body>
@@ -98,6 +98,11 @@
           <button class="helper-button" type="button" data-insert="diagram" title="SVG diagram">SVG diagram</button>
           <button id="blockio-insert" class="helper-button" type="button" title="New BlockIO diagram"><img src="./vendor/blockio/favicon.svg" alt="" width="16" height="16">Block</button>
           <button id="drawio-insert" class="helper-button" type="button" title="New Draw.io diagram">Draw</button>
+          <div id="figure-manager">
+            <button id="figures-toggle" class="helper-button" type="button" aria-expanded="false" aria-controls="figure-picker">Figures</button>
+            <div id="figure-picker" class="figure-picker" hidden></div>
+          </div>
+          <button id="picture-insert" class="helper-button" type="button" title="Insert a local image reference">Picture</button>
           <button class="helper-button" type="button" data-insert="wave" title="Timing waveform">Wave</button>
           <div class="table-helper">
             <button id="table-helper-button" class="helper-button" type="button" aria-haspopup="true" aria-expanded="false" title="Table">Table</button>
@@ -156,16 +161,7 @@
             ></div>
           </div>
           <div class="editor-column">
-            <div class="editor-column-heading">
-              <div class="editor-column-title">Preview</div>
-              <div class="editor-find-actions">
-                <button id="picture-insert" class="helper-button" type="button" title="Insert a local image reference">Picture</button>
-                <div id="figure-manager" class="figure-manager">
-                  <button id="figures-toggle" class="helper-button" type="button" aria-expanded="false" aria-controls="figure-picker">Figures</button>
-                  <div id="figure-picker" class="figure-picker" hidden></div>
-                </div>
-              </div>
-            </div>
+            <div class="editor-column-title">Preview</div>
             <article id="editor-preview" class="editor-preview markdown-body"></article>
           </div>
         </div>

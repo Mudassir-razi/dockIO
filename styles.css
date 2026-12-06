@@ -500,7 +500,7 @@ textarea {
 }
 
 .table-helper,
-.figure-manager {
+#figure-manager {
   position: relative;
 }
 
@@ -520,7 +520,7 @@ textarea {
 .figure-picker {
   right: 0;
   left: auto;
-  width: min(320px, calc(100vw - 32px));
+  width: 320px;
   max-height: min(360px, 55vh);
   overflow: auto;
   font-size: 13px;
@@ -531,8 +531,7 @@ textarea {
 .figure-picker li + li { border-top: 1px solid var(--line); }
 .figure-picker li > div { min-width: 0; flex: 1; overflow-wrap: anywhere; }
 .figure-picker small { display: block; color: var(--muted); }
-.figure-manager .helper-button,
-#picture-insert { min-height: 28px; }
+.figure-picker .helper-button { min-height: 28px; }
 
 .picture {
   margin: 1em 0;
@@ -1035,6 +1034,12 @@ html[data-theme="light"] .diagram-error {
 }
 
 @media (max-width: 980px) {
+  #figure-manager { position: static; }
+  .figure-picker {
+    right: 16px;
+    width: min(320px, calc(100% - 32px));
+  }
+
   .editor-workspace {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: repeat(2, minmax(0, 1fr));

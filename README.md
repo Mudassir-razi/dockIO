@@ -23,11 +23,11 @@ Data path
 
 Save the Markdown to keep the editable diagrams and previews in an HTML comment at the end of the same file. Other Markdown viewers can display the prose and fenced diagram names while hiding the stored data. DockIO displays saved previews offline. Opening the Draw.io editor requires a connection to `embed.diagrams.net`, which receives the editable XML for the drawing you open.
 
-In edit mode, open **Figures** next to **Preview** to see all saved BlockIO and Draw.io diagrams, including unused ones. Choose **Edit** to reopen a figure. Remove all of a figure's Markdown references to make **Delete** available. Save the document to persist the deletion.
+In edit mode, open **Figures** in the Markdown toolbar to see all saved BlockIO and Draw.io diagrams, including unused ones. Choose **Edit** to reopen a figure. Remove all of a figure's Markdown references to make **Delete** available. Save the document to persist the deletion.
 
 ## Local images
 
-In edit mode, choose **Picture** next to **Preview** or enter a `pic` fence with one filename or path.
+In edit mode, choose **Picture** in the Markdown toolbar or enter a `pic` fence with one filename or path.
 
 ~~~markdown
 ```pic
