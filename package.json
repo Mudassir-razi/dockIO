@@ -1,0 +1,18 @@
+{
+  "name": "portable_documentation",
+  "version": "1.0.0",
+  "description": "",
+  "main": "app.js",
+  "scripts": {
+    "start": "node tools/serve.cjs",
+    "build:blockio": "node tools/build-blockio.cjs",
+    "test": "node --test tools/markdown-assets.test.cjs && node ../waveReact/tools/test-docio.cjs ."
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "monaco-editor": "^0.52.2"
+  }
+}
