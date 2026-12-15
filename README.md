@@ -7,11 +7,15 @@ Open **`dockIO.html`** in your browser for an offline copy with no server. For B
 
 ## GitHub Pages
 
-The site is deployed from `main` with [GitHub Actions](.github/workflows/deploy-pages.yml). After the workflow succeeds, open:
+Pushes to `main` run [.github/workflows/deploy-pages.yml](.github/workflows/deploy-pages.yml), which updates the **`gh-pages`** branch with a static copy of this folder.
+
+**One-time setup:** open **Settings → Pages**, set **Build and deployment → Source** to **Deploy from a branch**, branch **`gh-pages`**, folder **`/ (root)`**, then save.
+
+Live site (project Pages):
 
 **https://mudassir-razi.github.io/dockIO/**
 
-The first time (or if Pages was never enabled), set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**. Pushes to `main` then publish automatically. No Node.js is required on the server; visitors only need a browser.
+No Node.js is required on the server; visitors only need a browser.
 
 Run `npm test` for the integration tests. The tests use a sibling `waveReact` checkout with its npm dependencies installed.
 
