@@ -6,7 +6,7 @@ const root = path.resolve(__dirname, "..");
 const host = "127.0.0.1";
 const port = Number(process.argv[2] ?? 8000);
 const pages = new Set([
-  "index.html", "SystemVerilog_Production_Notes.html", "app.js",
+  "index.html", "dockIO.html", "SystemVerilog_Production_Notes.html", "app.js",
   "styles.css", "manifest.webmanifest", "service-worker.js",
   "markdown-renderer.js", "preview-worker.js",
 ]);
@@ -34,7 +34,7 @@ const server = createServer(async (request, response) => {
     return;
   }
 
-  const file = path.resolve(root, pathname === "/" ? "index.html" : "." + pathname);
+  const file = path.resolve(root, pathname === "/" ? "dockIO.html" : "." + pathname);
   const relative = path.relative(root, file);
   const [directory] = relative.split(path.sep);
   if (!pages.has(relative) && directory !== "icons" && directory !== "vendor") {

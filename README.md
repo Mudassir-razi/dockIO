@@ -3,7 +3,15 @@ Markdown viewer and editor for RTL documentation. The reader and live preview su
 
 ## Run locally
 
-Run `npm start` from this directory and open `http://127.0.0.1:8000/`. To use another port, run `npm start -- 8001`.
+Open **`dockIO.html`** in your browser for an offline copy with no server. For BlockIO and Draw.io diagram editing, run `npm start` from this directory and open `http://127.0.0.1:8000/` (or `dockIO.html` on that origin). To use another port, run `npm start -- 8001`.
+
+## GitHub Pages
+
+The site is deployed from `main` with [GitHub Actions](.github/workflows/deploy-pages.yml). After the workflow succeeds, open:
+
+**https://mudassir-razi.github.io/dockIO/**
+
+The first time (or if Pages was never enabled), set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**. Pushes to `main` then publish automatically. No Node.js is required on the server; visitors only need a browser.
 
 Run `npm test` for the integration tests. The tests use a sibling `waveReact` checkout with its npm dependencies installed.
 

@@ -2,7 +2,7 @@
   "name": "Portable Documentation",
   "short_name": "Docs",
   "description": "Offline Markdown documentation viewer and editor.",
-  "start_url": "./index.html",
+  "start_url": "./dockIO.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
