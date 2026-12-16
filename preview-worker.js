@@ -1,6 +1,6 @@
 importScripts(
   "./vendor/marked.umd.js",
-  "./vendor/wavereact.js?v=36",
+  "./vendor/wavereact.js?v=37",
   "./markdown-renderer.js?v=38"
 );
 
