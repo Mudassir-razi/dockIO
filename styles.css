@@ -267,8 +267,6 @@ textarea {
   cursor: pointer;
 }
 
-#blockio-insert { display: inline-flex; align-items: center; gap: 5px; }
-
 .launch-button.primary {
   color: var(--paper);
   background: var(--chrome);

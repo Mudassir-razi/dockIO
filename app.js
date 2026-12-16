@@ -294,7 +294,7 @@ endmodule
     state.renderRequest = request;
     if (typeof Worker === "function" && renderWorker === undefined) {
       try {
-        renderWorker = new Worker("./preview-worker.js?v=37");
+        renderWorker = new Worker("./preview-worker.js?v=38");
         renderWorker.onmessage = ({ data }) => {
           workerBusy = false;
           finishRender(data);
@@ -890,7 +890,7 @@ endmodule
       const name = document.createElement("strong");
       name.textContent = entry.name;
       const detail = document.createElement("small");
-      detail.textContent = (entry.kind === "draw" ? "Draw.io" : "BlockIO") + (used ? " · In use" : " · Unused");
+      detail.textContent = "Draw.io" + (used ? " · In use" : " · Unused");
       info.append(name, detail);
       const edit = document.createElement("button");
       edit.className = "helper-button";
@@ -940,69 +940,85 @@ endmodule
         image.textContent = entry ? "No saved preview." : "Diagram not found.";
       }
       image.diagramEntry = entry;
-      caption.textContent = entry?.name || name || (kind === "draw" ? "Draw.io diagram" : "BlockIO diagram");
+      caption.textContent = entry?.name || name || "Draw.io diagram";
       button.textContent = entry ? "Edit diagram" : "Create diagram";
     }
   }
 
   function openDiagram(kind, reference = null) {
-    if (!monacoEditor || blockioDialog.open) return;
+    if (kind !== "draw" || !monacoEditor || blockioDialog.open) return;
     if (location.protocol === "file:") {
-      setStatus("Start dockIO with npm start to use the diagram editors.");
+      setStatus("Start dockIO with npm start to use the diagram editor.");
       return;
     }
     const model = monacoEditor.getModel();
     const selection = monacoEditor.getSelection();
     const match = state.diagrams.get(DocMarkdown.diagramKey(reference?.name ?? ""));
     const entry = match?.kind === kind ? match : null;
-    const name = entry?.name || reference?.name || (kind === "draw" ? "Draw diagram" : "Block diagram");
+    const name = entry?.name || reference?.name || "Draw diagram";
     clearTimeout(diagramEdit?.timer);
     diagramEdit = {
       kind, entry, model, reference, version: model.getVersionId(),
       start: reference?.start ?? model.getOffsetAt(selection.getStartPosition()),
       end: reference?.end ?? model.getOffsetAt(selection.getEndPosition()),
     };
-    diagramNameInput.readOnly = !!entry;
+    diagramNameInput.readOnly = false;
     diagramNameInput.value = name;
-    document.getElementById("blockio-title").textContent = kind === "draw" ? "Draw.io" : "BlockIO";
-    diagramStatus.textContent = kind === "draw" ? "Connecting to Draw.io?" : "Loading BlockIO?";
+    document.getElementById("diagram-rename").hidden = !entry;
+    document.getElementById("blockio-title").textContent = "Draw.io";
+    diagramStatus.textContent = "Connecting to Draw.io…";
 
     const frame = diagramFrame.cloneNode(false);
     const edit = diagramEdit;
-    frame.title = kind === "draw" ? "Draw.io editor" : "BlockIO editor";
-    if (kind === "draw") {
-      frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-downloads allow-popups");
-      frame.src = DRAW_ORIGIN + "/?embed=1&proto=json&spin=1&libraries=1&themes=1&noSaveBtn=1&noExitBtn=1";
-      edit.timer = setTimeout(() => {
-        if (diagramEdit === edit) diagramStatus.textContent = "Draw.io is unavailable. Check your connection and reopen it.";
-      }, 25000);
-    } else {
-      frame.removeAttribute("sandbox");
-      frame.src = "./vendor/blockio/index.html?dockio";
-      frame.addEventListener("load", () => {
-        if (diagramEdit !== edit || !blockioDialog.open) return;
-        diagramStatus.textContent = "";
-        frame.contentWindow.postMessage({
-          type: "docio:blockio-load",
-          diagram: entry?.diagram,
-          theme: document.documentElement.dataset.theme,
-        }, location.origin);
-      }, { once: true });
-    }
+    frame.title = "Draw.io editor";
+    frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-downloads allow-popups");
+    frame.src = DRAW_ORIGIN + "/?embed=1&proto=json&spin=1&libraries=1&themes=1&noSaveBtn=1&noExitBtn=1";
+    edit.timer = setTimeout(() => {
+      if (diagramEdit === edit) diagramStatus.textContent = "Draw.io is unavailable. Check your connection and reopen it.";
+    }, 25000);
     diagramFrame.replaceWith(frame);
     diagramFrame = frame;
     blockioDialog.showModal();
   }
 
   function resolvedDiagramName(edit) {
-    if (edit.entry) return edit.entry.name;
     const name = DocMarkdown.diagramName(diagramNameInput.value);
     if (!name) {
       diagramStatus.textContent = "Enter a diagram name on one line, without backticks or tildes.";
       diagramNameInput.focus();
       return null;
     }
-    return DocMarkdown.uniqueDiagramName(state.diagrams, name);
+    if (!edit.entry) return DocMarkdown.uniqueDiagramName(state.diagrams, name);
+    const existing = state.diagrams.get(DocMarkdown.diagramKey(name));
+    if (existing && existing !== edit.entry) {
+      diagramStatus.textContent = "A diagram with this name already exists.";
+      diagramNameInput.focus();
+      return null;
+    }
+    return name;
+  }
+
+  function renameStoredDiagram(edit, name) {
+    const entry = edit.entry;
+    if (!entry || entry.name === name) return entry;
+    const source = edit.model.getValue();
+    const next = DocMarkdown.renameDiagramFences(source, edit.kind, entry.name, name);
+    if (next !== source) {
+      monacoEditor.pushUndoStop();
+      monacoEditor.executeEdits("dockio-diagram-rename", [{
+        range: edit.model.getFullModelRange(),
+        text: next,
+      }]);
+      monacoEditor.pushUndoStop();
+    }
+    const diagrams = new Map(state.diagrams);
+    diagrams.delete(DocMarkdown.diagramKey(entry.name));
+    const renamed = { ...entry, name };
+    diagrams.set(DocMarkdown.diagramKey(name), renamed);
+    state.diagrams = diagrams;
+    edit.entry = renamed;
+    edit.version = edit.model.getVersionId();
+    return renamed;
   }
 
   function saveDiagram(edit, payload, name) {
@@ -1012,6 +1028,7 @@ endmodule
       setStatus("The Markdown changed while the diagram was open. Open the diagram again to edit it.");
       return;
     }
+    renameStoredDiagram(edit, name);
     state.diagrams = new Map(state.diagrams);
     state.diagrams.set(DocMarkdown.diagramKey(name), { kind, name, ...payload });
     if (!entry) {
@@ -1037,15 +1054,6 @@ endmodule
   function diagramMessage(event) {
     const edit = diagramEdit;
     if (!edit || !blockioDialog.open || event.source !== diagramFrame.contentWindow) return;
-    if (edit.kind === "block") {
-      const { data } = event;
-      if (event.origin !== location.origin || data?.type !== "blockio:apply"
-        || !Array.isArray(data.diagram?.components) || !Array.isArray(data.diagram.wires)
-        || typeof data.svg !== "string") return;
-      const name = resolvedDiagramName(edit);
-      if (name) saveDiagram(edit, { diagram: data.diagram, svg: data.svg }, name);
-      return;
-    }
     if (event.origin !== DRAW_ORIGIN) return;
     let data = event.data;
     if (typeof data === "string") {
@@ -1448,8 +1456,27 @@ endmodule
     document.querySelectorAll("[data-insert]").forEach((button) => {
       button.addEventListener("click", () => applyHelper(button.dataset.insert));
     });
-    document.getElementById("blockio-insert").addEventListener("click", () => openDiagram("block"));
     document.getElementById("drawio-insert").addEventListener("click", () => openDiagram("draw"));
+    document.getElementById("diagram-rename").addEventListener("click", () => {
+      const edit = diagramEdit;
+      if (!edit?.entry || !blockioDialog.open) return;
+      if (monacoEditor.getModel() !== edit.model || edit.model.getVersionId() !== edit.version) {
+        blockioDialog.close();
+        setStatus("The Markdown changed while the diagram was open. Open the diagram again to edit it.");
+        return;
+      }
+      const name = resolvedDiagramName(edit);
+      if (!name || name === edit.entry.name) {
+        if (name) diagramStatus.textContent = "";
+        return;
+      }
+      renameStoredDiagram(edit, name);
+      hydrateDiagrams(editorPreview);
+      hydrateDiagrams(documentView);
+      previewGeometryChanged();
+      setDirty(documentChanged());
+      diagramStatus.textContent = "Renamed to " + name;
+    });
     document.getElementById("picture-insert").addEventListener("click", () => insertAtCursor("\n\n```pic\nimage.png\n```\n\n"));
     figuresToggle.addEventListener("click", () => {
       if (!figurePicker.hidden) {
