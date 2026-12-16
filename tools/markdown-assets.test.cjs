@@ -8,7 +8,7 @@ const context = vm.createContext({});
 for (const file of ["vendor/marked.umd.js", "markdown-renderer.js"]) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, "..", file), "utf8"), context);
 }
-const { diagramReferences, picturePath, render } = context.DocMarkdown;
+const { diagramReferences, picturePath, renameDiagramFences, render } = context.DocMarkdown;
 
 test("figure references include nested fences and normalize names by figure type", () => {
   const source = [
@@ -18,7 +18,7 @@ test("figure references include nested fences and normalize names by figure type
     "> ~~~draw", "> Clock Map", "> ~~~",
   ].join("\r\n");
   const references = diagramReferences(source);
-  assert.deepEqual([...references.block], ["memory port"]);
+  assert.equal(references.block.size, 0);
   assert.deepEqual([...references.draw], ["memory port", "clock map"]);
 });
 
@@ -33,6 +33,24 @@ test("figure references ignore Markdown examples, comments, and invalid names", 
   const references = diagramReferences(source);
   assert.equal(references.block.size, 0);
   assert.equal(references.draw.size, 0);
+});
+
+test("renaming a Draw.io diagram updates every matching fence", () => {
+  const source = [
+    "~~~draw", "Clock Map", "~~~", "",
+    "> ~~~draw", "> clock   map", "> ~~~", "",
+    "- ~~~draw", "  Other", "  ~~~",
+  ].join("\n");
+  const renamed = renameDiagramFences(source, "draw", "Clock Map", "Clock path");
+  assert.match(renamed, /~~~draw\nClock path\n~~~/);
+  assert.match(renamed, /> ~~~draw\n> Clock path\n> ~~~/);
+  assert.match(renamed, / {2}Other/);
+  assert.equal(renameDiagramFences(source, "draw", "Missing", "Clock path"), source);
+});
+
+test("block fences explain that BlockIO was removed", () => {
+  assert.match(render("~~~block\nMemory\n~~~", true), /Block diagrams were removed/);
+  assert.match(render("~~~blockio-diagram\n{}\n~~~", true), /Block diagrams were removed/);
 });
 
 test("picture fences preserve spaces and normalize local folder separators", () => {

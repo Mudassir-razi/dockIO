@@ -5,7 +5,6 @@
   "main": "app.js",
   "scripts": {
     "start": "node tools/serve.cjs",
-    "build:blockio": "node tools/build-blockio.cjs",
     "test": "node --test tools/markdown-assets.test.cjs && node ../waveReact/tools/test-docio.cjs ."
   },
   "keywords": [],

@@ -321,15 +321,6 @@
     return html;
   }
 
-  function parseBlockDiagram(text) {
-    const payload = JSON.parse(text);
-    const diagram = payload?.diagram ?? payload;
-    if (!Array.isArray(diagram?.components) || !Array.isArray(diagram.wires)) {
-      throw new Error("Invalid BlockIO diagram.");
-    }
-    return { diagram, svg: typeof payload.svg === "string" ? payload.svg : "" };
-  }
-
   const footerPattern = /(?:\r?\n){2}<!-- dockio-diagrams:v1\r?\n([^\r\n]*)\r?\n-->[ \t]*(?:\r?\n)?$/;
 
   function diagramKey(name) {
@@ -365,11 +356,13 @@
     if (footer) {
       try {
         const entries = JSON.parse(footer[1]);
-        if (!Array.isArray(entries) || entries.some(entry => !entry ||
-          !["block", "draw"].includes(entry.kind) || typeof entry.name !== "string" || !diagramName(entry.name))) {
+        if (!Array.isArray(entries) || entries.some(entry => !entry || typeof entry !== "object"
+          || (entry.kind !== "block" && entry.kind !== "draw")
+          || typeof entry.name !== "string" || !diagramName(entry.name))) {
           throw new Error("Invalid diagram data");
         }
         for (const entry of entries) {
+          if (entry.kind !== "draw") continue;
           const name = uniqueDiagramName(diagrams, diagramName(entry.name));
           diagrams.set(diagramKey(name), { ...entry, name });
         }
@@ -378,27 +371,40 @@
         return { markdown, diagrams };
       }
     }
-
-    // Migrate the original inline BlockIO format before creating the editor model.
-    if (!/blockio-diagram/i.test(markdown)) return { markdown, diagrams };
-    let offset = 0;
-    const replacements = [];
-    for (const token of marked.lexer(markdown)) {
-      const start = offset;
-      offset += markdownLength(markdown.slice(start), token.raw.length);
-      if (token.type !== "code" || token.lang?.trim().toLowerCase() !== "blockio-diagram") continue;
-      try {
-        const payload = parseBlockDiagram(token.text);
-        const name = uniqueDiagramName(diagrams, "Block diagram");
-        diagrams.set(diagramKey(name), { kind: "block", name, ...payload });
-        const trailing = /(?:\r?\n)+$/.exec(markdown.slice(start, offset))?.[0] ?? "";
-        replacements.push({ start, end: offset, text: diagramFence("block", name) + trailing });
-      } catch {
-        // Preserve malformed legacy source so the author can recover it.
-      }
-    }
-    for (const { start, end, text } of replacements.reverse()) markdown = markdown.slice(0, start) + text + markdown.slice(end);
     return { markdown, diagrams };
+  }
+
+  function renameDiagramFences(source, kind, oldName, newName) {
+    const oldKey = diagramKey(oldName);
+    const newline = source.includes("\r\n") ? "\r\n" : "\n";
+    const lines = source.split(/\r?\n/);
+    const openRe = /^((?:[ \t]*>[ \t]*)*)(?:(?:[-+*]|\d+[.)])[ \t]+)?(`{3,}|~{3,})[ \t]*(\S*)[ \t]*$/;
+    for (let i = 0; i < lines.length; i++) {
+      const open = openRe.exec(lines[i]);
+      if (!open || open[3].toLowerCase() !== kind) continue;
+      const marker = open[2][0];
+      const endRe = new RegExp("^((?:[ \\t]*>[ \\t]*)*)(?:" + marker + "{" + open[2].length + ",})[ \\t]*$");
+      let close = -1;
+      for (let j = i + 1; j < lines.length; j++) {
+        if (endRe.test(lines[j])) {
+          close = j;
+          break;
+        }
+      }
+      if (close < 0) continue;
+      const body = lines.slice(i + 1, close);
+      const text = body.map(line => line.replace(/^(?:[ \t]*>[ \t]*)*/, "").trim()).filter(Boolean).join("\n");
+      const current = diagramName(text);
+      if (!current || diagramKey(current) !== oldKey) {
+        i = close;
+        continue;
+      }
+      const content = body.find(line => line.replace(/^(?:[ \t]*>[ \t]*)*/, "").trim() !== "");
+      const prefix = content ? content.match(/^(?:[ \t]*>[ \t]*)*/)[0] : "";
+      lines.splice(i + 1, body.length, prefix + newName);
+      i += 2;
+    }
+    return lines.join(newline);
   }
 
   function writeDocument(markdown, diagrams) {
@@ -434,11 +440,11 @@
 
   function diagramAt(source, offset) {
     const tail = source.slice(offset);
-    if (!/^ {0,3}(?:\x60{3,}|~{3,})[ \t]*(?:block|draw)[ \t]*\r?\n/i.test(tail)) return null;
+    if (!/^ {0,3}(?:\x60{3,}|~{3,})[ \t]*draw[ \t]*\r?\n/i.test(tail)) return null;
     const token = marked.lexer(tail)[0];
     const kind = token?.lang?.trim().toLowerCase();
     const name = diagramName(token?.text ?? "");
-    if (token?.type !== "code" || !["block", "draw"].includes(kind) || name === null) return null;
+    if (token?.type !== "code" || kind !== "draw" || name === null) return null;
     return { kind, name, start: offset, end: offset + markdownLength(tail, token.raw.length) };
   }
 
@@ -447,7 +453,7 @@
     marked.walkTokens(marked.lexer(source), token => {
       if (token.type !== "code") return;
       const kind = token.lang?.trim().toLowerCase();
-      if (kind !== "block" && kind !== "draw") return;
+      if (kind !== "draw") return;
       const name = diagramName(token.text);
       if (name) references[kind].add(diagramKey(name));
     });
@@ -488,7 +494,10 @@
           ? '<figure class="picture" data-picture-path="' + escapeHtml(path) + '"></figure>\n'
           : '<div class="diagram-error">Enter one image path relative to the Markdown folder.</div>\n';
       }
-      if (kind === "block" || kind === "draw") {
+      if (kind === "blockio-diagram" || (kind === "block" && diagramName(text) !== null)) {
+        return '<div class="diagram-error">Block diagrams were removed. Recreate this figure with Draw.</div>\n';
+      }
+      if (kind === "draw") {
         const name = diagramName(text);
         if (name !== null) return diagramFigure(kind, name);
       }
@@ -572,5 +581,5 @@
   }
 
   configureMarked();
-  globalThis.DocMarkdown = { render, diagramAt, diagramReferences, diagramFence, diagramImage, diagramKey, diagramName, uniqueDiagramName, picturePath, readDocument, writeDocument };
+  globalThis.DocMarkdown = { render, diagramAt, diagramReferences, diagramFence, diagramImage, diagramKey, diagramName, renameDiagramFences, uniqueDiagramName, picturePath, readDocument, writeDocument };
 })();
